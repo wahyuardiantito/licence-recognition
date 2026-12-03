@@ -139,12 +139,15 @@ class _LprHomePageState extends State<LprHomePage> {
       final decodedImage = img.decodeImage(bytes);
       if (decodedImage == null) throw Exception('Gagal membaca file gambar.');
 
-      _origWidth = decodedImage.width;
-      _origHeight = decodedImage.height;
+      // Pastikan orientasi EXIF dari kamera HP diterapkan dengan benar
+      final orientedImage = img.bakeOrientation(decodedImage);
 
-      // 1. Resize gambar ke 640x640
+      _origWidth = orientedImage.width;
+      _origHeight = orientedImage.height;
+
+      // 1. Resize gambar ke 640x640 untuk YOLOv8
       final resized =
-          img.copyResize(decodedImage, width: inputSize, height: inputSize);
+          img.copyResize(orientedImage, width: inputSize, height: inputSize);
 
       // 2. Susun input tensor format NCHW [1, 3, 640, 640]
       final inputBuffer = Float32List(1 * 3 * inputSize * inputSize);
@@ -230,7 +233,7 @@ class _LprHomePageState extends State<LprHomePage> {
       // 6. Non-Maximum Suppression (NMS)
       final finalBoxes = _applyNMS(candidates, iouThreshold);
 
-      // 7. Crop & OCR khusus untuk 'license_plate'
+      // 7. Smart Crop + Image Enhancement + Indonesian Plate OCR
       final tempDir = Directory.systemTemp;
       int cropIdx = 0;
 
@@ -238,41 +241,57 @@ class _LprHomePageState extends State<LprHomePage> {
         if (box.label == 'license_plate') {
           final boxW = box.x2 - box.x1;
           final boxH = box.y2 - box.y1;
-          final padX = boxW * 0.08;
-          final padY = boxH * 0.08;
+
+          // BEST PRACTICE 1: Spatial Crop Proporsional Pelat Indonesia
+          // Lebarkan sisi kiri & kanan 6% agar kode wilayah (misal 'BK') aman
+          final padX = boxW * 0.06;
+          // Tambah 2% di atas, dan pangkas 26% bagian bawah (area bulan/tahun & dudukan plat)
+          final padTop = boxH * 0.02;
+          final effectiveHeight = boxH * 0.74;
 
           final cropX = math.max(0, (box.x1 - padX).round());
-          final cropY = math.max(0, (box.y1 - padY).round());
+          final cropY = math.max(0, (box.y1 - padTop).round());
           final cropW =
               math.min(_origWidth - cropX, (boxW + 2 * padX).round());
-          final cropH =
-              math.min(_origHeight - cropY, (boxH + 2 * padY).round());
+          final cropH = math.min(
+              _origHeight - cropY, (effectiveHeight + padTop).round());
 
-          if (cropW > 5 && cropH > 5) {
-            final cropped = img.copyCrop(
-              decodedImage,
+          if (cropW > 10 && cropH > 8) {
+            img.Image cropped = img.copyCrop(
+              orientedImage,
               x: cropX,
               y: cropY,
               width: cropW,
               height: cropH,
             );
 
+            // BEST PRACTICE 2: Upscaling & Peningkatan Kontras untuk OCR
+            // Jika lebar potongan kecil (< 420px), perbesar agar karakter tajam
+            if (cropped.width < 420) {
+              final scale = (420 / cropped.width).clamp(1.5, 3.0);
+              cropped = img.copyResize(
+                cropped,
+                width: (cropped.width * scale).round(),
+                height: (cropped.height * scale).round(),
+                interpolation: img.Interpolation.cubic,
+              );
+            }
+
+            // Tingkatkan kontras ringan agar tepi karakter lebih tegas
+            cropped = img.adjustColor(cropped, contrast: 1.25);
+
             final cropFile =
                 File('${tempDir.path}/plate_crop_${cropIdx++}.jpg');
-            await cropFile.writeAsBytes(img.encodeJpg(cropped));
+            await cropFile.writeAsBytes(img.encodeJpg(cropped, quality: 95));
 
             final inputImage = InputImage.fromFile(cropFile);
             final recognizedText =
                 await _textRecognizer.processImage(inputImage);
 
-            final cleanedText = recognizedText.text
-                .replaceAll('\n', ' ')
-                .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-
-            box.plateText =
-                cleanedText.isEmpty ? 'TIDAK TERBACA' : cleanedText;
+            box.plateText = _extractAndCleanIndonesianPlate(
+              recognizedText,
+              cropped.height.toDouble(),
+            );
           }
         }
       }
@@ -283,7 +302,7 @@ class _LprHomePageState extends State<LprHomePage> {
         _detections = finalBoxes;
         _inferenceMs = stopwatch.elapsedMilliseconds;
         _isProcessing = false;
-        _statusMessage = 'Selesai (${_inferenceMs} ms)';
+        _statusMessage = 'Selesai ($_inferenceMs ms)';
       });
     } catch (e) {
       stopwatch.stop();
@@ -292,6 +311,120 @@ class _LprHomePageState extends State<LprHomePage> {
         _statusMessage = 'Error: $e';
       });
     }
+  }
+
+  /// BEST PRACTICE 3 & 4: Penyaringan Spasial Baris + Koreksi Karakter Kontekstual
+  String _extractAndCleanIndonesianPlate(
+      RecognizedText recognizedText, double imageHeight) {
+    final List> validLines = [];
+
+    for (final block in recognizedText.blocks) {
+      for (final line in block.lines) {
+        final box = line.boundingBox;
+
+        // Buang teks yang berada di 28% area paling bawah potongan gambar
+        if (box.top > imageHeight * 0.72) continue;
+
+        final cleaned = line.text
+            .toUpperCase()
+            .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+
+        if (cleaned.isNotEmpty) {
+          validLines.add({
+            'text': cleaned,
+            'height': box.height,
+            'top': box.top,
+          });
+        }
+      }
+    }
+
+    if (validLines.isEmpty) return 'TIDAK TERBACA';
+
+    // Cari tinggi huruf terbesar untuk menyaring teks kecil (stiker/baut/dealer)
+    final double maxHeight = validLines
+        .map((e) => e['height'] as double)
+        .reduce((a, b) => math.max(a, b));
+
+    final dominantLines = validLines
+        .where((e) => (e['height'] as double) >= maxHeight * 0.55)
+        .toList();
+
+    // Urutkan dari kiri/atas jika nomor terpecah menjadi beberapa blok sebaris
+    dominantLines
+        .sort((a, b) => (a['top'] as double).compareTo(b['top'] as double));
+
+    // Coba evaluasi per baris dominan terlebih dahulu
+    for (final item in dominantLines) {
+      final normalized = _normalizePlateStructure(item['text'] as String);
+      if (normalized != null) return normalized;
+    }
+
+    // Jika kode wilayah ("BK") dan angka ("1234 AB") terpisah jadi 2 blok, gabungkan lalu normalisasi
+    final combined = dominantLines.map((e) => e['text'] as String).join(' ');
+    final combinedNormalized = _normalizePlateStructure(combined);
+    if (combinedNormalized != null) return combinedNormalized;
+
+    // Fallback terakhir: kembalikan teks dominan pertama yang bukan pola masa berlaku (4 digit)
+    final expiryRegex = RegExp(r'^\d{2}\s*\d{2}$');
+    for (final item in dominantLines) {
+      final t = item['text'] as String;
+      if (!expiryRegex.hasMatch(t)) return t;
+    }
+
+    return dominantLines.first['text'] as String;
+  }
+
+  /// Memvalidasi dan mengoreksi kesalahan baca karakter berdasarkan posisi pelat Indonesia:
+  /// Format: [1-2 Huruf Wilayah] [1-4 Angka Nomor] [0-3 Huruf Seri]
+  String? _normalizePlateStructure(String raw) {
+    final compact = raw.replaceAll(' ', '');
+    if (compact.length < 3 || compact.length > 9) return null;
+
+    // Pola fleksibel untuk menangkap 1-2 karakter awal, 1-4 karakter tengah, 0-3 karakter akhir
+    final pattern = RegExp(r'^([A-Z0-9]{1,2}?)(\d[A-Z0-9]{0,3}?)([A-Z0-9]{0,3})$');
+    final match = pattern.firstMatch(compact);
+    if (match == null) return null;
+
+    String prefix = _fixLetters(match.group(1) ?? '');
+    String digits = _fixDigits(match.group(2) ?? '');
+    String suffix = _fixLetters(match.group(3) ?? '');
+
+    // Pastikan hasil akhir benar-benar mematuhi struktur baku pelat Indonesia
+    final strictPlate = RegExp(r'^[A-Z]{1,2}\d{1,4}[A-Z]{0,3}$');
+    final candidate = '$prefix$digits$suffix';
+
+    if (!strictPlate.hasMatch(candidate)) return null;
+
+    return suffix.isEmpty ? '$prefix $digits' : '$prefix $digits $suffix';
+  }
+
+  /// Mengubah angka yang sering salah dibaca OCR menjadi huruf pada posisi Kode Wilayah / Seri
+  String _fixLetters(String input) {
+    return input
+        .replaceAll('0', 'O')
+        .replaceAll('1', 'I')
+        .replaceAll('2', 'Z')
+        .replaceAll('4', 'A')
+        .replaceAll('5', 'S')
+        .replaceAll('6', 'G')
+        .replaceAll('8', 'B');
+  }
+
+  /// Mengubah huruf yang sering salah dibaca OCR menjadi angka pada posisi Nomor Urut
+  String _fixDigits(String input) {
+    return input
+        .replaceAll('O', '0')
+        .replaceAll('D', '0')
+        .replaceAll('Q', '0')
+        .replaceAll('I', '1')
+        .replaceAll('L', '1')
+        .replaceAll('Z', '2')
+        .replaceAll('S', '5')
+        .replaceAll('G', '6')
+        .replaceAll('B', '8');
   }
 
   List<DetectionBox> _applyNMS(List<DetectionBox> boxes, double threshold) {
@@ -403,7 +536,7 @@ class _LprHomePageState extends State<LprHomePage> {
                           ),
                         ),
                         Text(
-                          'YOLOv8n + ML Kit OCR',
+                          'YOLOv8n + Smart Plate OCR',
                           style: TextStyle(
                             fontSize: 12,
                             color: Color(0xFF94A3B8),
@@ -412,7 +545,6 @@ class _LprHomePageState extends State<LprHomePage> {
                       ],
                     ),
                   ),
-                  // Status Pill
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 6),
@@ -455,7 +587,7 @@ class _LprHomePageState extends State<LprHomePage> {
               ),
             ),
 
-            // --- RINGKASAN DETEKSI (STATISTIK BAR) ---
+            // --- RINGKASAN DETEKSI ---
             if (_imageFile != null && !_isProcessing)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -533,8 +665,6 @@ class _LprHomePageState extends State<LprHomePage> {
                           ),
                         ),
                       ),
-
-                    // Overlay Loading saat inferensi berjalan
                     if (_isProcessing)
                       Container(
                         color: const Color(0xFF0F172A).withOpacity(0.75),
@@ -627,7 +757,6 @@ class _LprHomePageState extends State<LprHomePage> {
                               ),
                             ],
                           ),
-                          // Tampilan ala Pelat Nomor
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
@@ -868,20 +997,17 @@ class HudBoundingBoxPainter extends CustomPainter {
       final color = _getColor(box.classId);
       final rect = Rect.fromLTRB(box.x1, box.y1, box.x2, box.y2);
 
-      // 1. Fill semi-transparan tipis di dalam kotak
       final fillPaint = Paint()
         ..color = color.withOpacity(0.12)
         ..style = PaintingStyle.fill;
       canvas.drawRect(rect, fillPaint);
 
-      // 2. Garis tepi tipis
       final borderPaint = Paint()
         ..color = color.withOpacity(0.65)
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth * 0.6;
       canvas.drawRect(rect, borderPaint);
 
-      // 3. Sudut siku tebal bergaya HUD / Scanner
       final cornerPaint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
@@ -891,20 +1017,15 @@ class HudBoundingBoxPainter extends CustomPainter {
       final cLenX = math.min(cornerLength, rect.width / 3);
       final cLenY = math.min(cornerLength, rect.height / 3);
 
-      // Kiri Atas
       canvas.drawLine(rect.topLeft, rect.topLeft + Offset(cLenX, 0), cornerPaint);
       canvas.drawLine(rect.topLeft, rect.topLeft + Offset(0, cLenY), cornerPaint);
-      // Kanan Atas
       canvas.drawLine(rect.topRight, rect.topRight + Offset(-cLenX, 0), cornerPaint);
       canvas.drawLine(rect.topRight, rect.topRight + Offset(0, cLenY), cornerPaint);
-      // Kiri Bawah
       canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(cLenX, 0), cornerPaint);
       canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(0, -cLenY), cornerPaint);
-      // Kanan Bawah
       canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(-cLenX, 0), cornerPaint);
       canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(0, -cLenY), cornerPaint);
 
-      // 4. Label Pill di atas kotak
       final labelText = box.plateText != null
           ? '${box.plateText}'
           : '${box.label} ${(box.confidence * 100).toStringAsFixed(0)}%';
