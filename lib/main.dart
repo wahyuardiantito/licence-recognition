@@ -59,6 +59,18 @@ class DetectionBox {
   });
 }
 
+class _OcrLine {
+  final String text;
+  final double height;
+  final double top;
+
+  _OcrLine({
+    required this.text,
+    required this.height,
+    required this.top,
+  });
+}
+
 class LprHomePage extends StatefulWidget {
   const LprHomePage({super.key});
 
@@ -139,7 +151,6 @@ class _LprHomePageState extends State<LprHomePage> {
       final decodedImage = img.decodeImage(bytes);
       if (decodedImage == null) throw Exception('Gagal membaca file gambar.');
 
-      // Pastikan orientasi EXIF dari kamera HP diterapkan dengan benar
       final orientedImage = img.bakeOrientation(decodedImage);
 
       _origWidth = orientedImage.width;
@@ -242,8 +253,7 @@ class _LprHomePageState extends State<LprHomePage> {
           final boxW = box.x2 - box.x1;
           final boxH = box.y2 - box.y1;
 
-          // BEST PRACTICE 1: Spatial Crop Proporsional Pelat Indonesia
-          // Lebarkan sisi kiri & kanan 6% agar kode wilayah (misal 'BK') aman
+          // Lebarkan sisi kiri & kanan 6% agar kode wilayah aman
           final padX = boxW * 0.06;
           // Tambah 2% di atas, dan pangkas 26% bagian bawah (area bulan/tahun & dudukan plat)
           final padTop = boxH * 0.02;
@@ -265,8 +275,7 @@ class _LprHomePageState extends State<LprHomePage> {
               height: cropH,
             );
 
-            // BEST PRACTICE 2: Upscaling & Peningkatan Kontras untuk OCR
-            // Jika lebar potongan kecil (< 420px), perbesar agar karakter tajam
+            // Upscaling jika lebar potongan kecil (< 420px)
             if (cropped.width < 420) {
               final scale = (420 / cropped.width).clamp(1.5, 3.0);
               cropped = img.copyResize(
@@ -313,10 +322,9 @@ class _LprHomePageState extends State<LprHomePage> {
     }
   }
 
-  /// BEST PRACTICE 3 & 4: Penyaringan Spasial Baris + Koreksi Karakter Kontekstual
   String _extractAndCleanIndonesianPlate(
       RecognizedText recognizedText, double imageHeight) {
-    final List> validLines = [];
+    final List<_OcrLine> validLines = [];
 
     for (final block in recognizedText.blocks) {
       for (final line in block.lines) {
@@ -332,59 +340,49 @@ class _LprHomePageState extends State<LprHomePage> {
             .trim();
 
         if (cleaned.isNotEmpty) {
-          validLines.add({
-            'text': cleaned,
-            'height': box.height,
-            'top': box.top,
-          });
+          validLines.add(_OcrLine(
+            text: cleaned,
+            height: box.height,
+            top: box.top,
+          ));
         }
       }
     }
 
     if (validLines.isEmpty) return 'TIDAK TERBACA';
 
-    // Cari tinggi huruf terbesar untuk menyaring teks kecil (stiker/baut/dealer)
     final double maxHeight = validLines
-        .map((e) => e['height'] as double)
-        .reduce((a, b) => math.max(a, b));
+        .map((e) => e.height)
+        .reduce((a, b) => math.max<double>(a, b));
 
-    final dominantLines = validLines
-        .where((e) => (e['height'] as double) >= maxHeight * 0.55)
-        .toList();
+    final dominantLines =
+        validLines.where((e) => e.height >= maxHeight * 0.55).toList();
 
-    // Urutkan dari kiri/atas jika nomor terpecah menjadi beberapa blok sebaris
-    dominantLines
-        .sort((a, b) => (a['top'] as double).compareTo(b['top'] as double));
+    dominantLines.sort((a, b) => a.top.compareTo(b.top));
 
-    // Coba evaluasi per baris dominan terlebih dahulu
     for (final item in dominantLines) {
-      final normalized = _normalizePlateStructure(item['text'] as String);
+      final normalized = _normalizePlateStructure(item.text);
       if (normalized != null) return normalized;
     }
 
-    // Jika kode wilayah ("BK") dan angka ("1234 AB") terpisah jadi 2 blok, gabungkan lalu normalisasi
-    final combined = dominantLines.map((e) => e['text'] as String).join(' ');
+    final combined = dominantLines.map((e) => e.text).join(' ');
     final combinedNormalized = _normalizePlateStructure(combined);
     if (combinedNormalized != null) return combinedNormalized;
 
-    // Fallback terakhir: kembalikan teks dominan pertama yang bukan pola masa berlaku (4 digit)
     final expiryRegex = RegExp(r'^\d{2}\s*\d{2}$');
     for (final item in dominantLines) {
-      final t = item['text'] as String;
-      if (!expiryRegex.hasMatch(t)) return t;
+      if (!expiryRegex.hasMatch(item.text)) return item.text;
     }
 
-    return dominantLines.first['text'] as String;
+    return dominantLines.first.text;
   }
 
-  /// Memvalidasi dan mengoreksi kesalahan baca karakter berdasarkan posisi pelat Indonesia:
-  /// Format: [1-2 Huruf Wilayah] [1-4 Angka Nomor] [0-3 Huruf Seri]
   String? _normalizePlateStructure(String raw) {
     final compact = raw.replaceAll(' ', '');
     if (compact.length < 3 || compact.length > 9) return null;
 
-    // Pola fleksibel untuk menangkap 1-2 karakter awal, 1-4 karakter tengah, 0-3 karakter akhir
-    final pattern = RegExp(r'^([A-Z0-9]{1,2}?)(\d[A-Z0-9]{0,3}?)([A-Z0-9]{0,3})$');
+    final pattern =
+        RegExp(r'^([A-Z0-9]{1,2}?)(\d[A-Z0-9]{0,3}?)([A-Z0-9]{0,3})$');
     final match = pattern.firstMatch(compact);
     if (match == null) return null;
 
@@ -392,7 +390,6 @@ class _LprHomePageState extends State<LprHomePage> {
     String digits = _fixDigits(match.group(2) ?? '');
     String suffix = _fixLetters(match.group(3) ?? '');
 
-    // Pastikan hasil akhir benar-benar mematuhi struktur baku pelat Indonesia
     final strictPlate = RegExp(r'^[A-Z]{1,2}\d{1,4}[A-Z]{0,3}$');
     final candidate = '$prefix$digits$suffix';
 
@@ -401,7 +398,6 @@ class _LprHomePageState extends State<LprHomePage> {
     return suffix.isEmpty ? '$prefix $digits' : '$prefix $digits $suffix';
   }
 
-  /// Mengubah angka yang sering salah dibaca OCR menjadi huruf pada posisi Kode Wilayah / Seri
   String _fixLetters(String input) {
     return input
         .replaceAll('0', 'O')
@@ -413,7 +409,6 @@ class _LprHomePageState extends State<LprHomePage> {
         .replaceAll('8', 'B');
   }
 
-  /// Mengubah huruf yang sering salah dibaca OCR menjadi angka pada posisi Nomor Urut
   String _fixDigits(String input) {
     return input
         .replaceAll('O', '0')

@@ -33,13 +33,15 @@ jobs:
           cp android_config/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp android_config/proguard-rules.pro android/app/proguard-rules.pro
 
-      - name: Konfigurasi build.gradle (minSdk 21 & noCompress tflite)
+      - name: Konfigurasi build.gradle (compileSdk 35, minSdk 21 & noCompress tflite)
         run: |
           python3 -c '
           path = "android/app/build.gradle"
           with open(path, "r") as f:
               content = f.read()
 
+          content = content.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+          content = content.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 35")
           content = content.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
           content = content.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
 
