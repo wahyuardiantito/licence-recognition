@@ -63,11 +63,27 @@ class _OcrLine {
   final String text;
   final double height;
   final double top;
+  final double width;
 
   _OcrLine({
     required this.text,
     required this.height,
     required this.top,
+    required this.width,
+  });
+}
+
+class _LetterboxResult {
+  final img.Image image;
+  final double scale;
+  final double padX;
+  final double padY;
+
+  _LetterboxResult({
+    required this.image,
+    required this.scale,
+    required this.padX,
+    required this.padY,
   });
 }
 
@@ -95,8 +111,22 @@ class _LprHomePageState extends State<LprHomePage> {
   String _statusMessage = 'Menginisialisasi YOLOv8 Engine...';
 
   static const int inputSize = 640;
-  static const double confThreshold = 0.45;
+  static const double vehicleConfThreshold = 0.45;
+  static const double plateConfThreshold = 0.28;
   static const double iouThreshold = 0.45;
+
+  // Kode wilayah resmi plat nomor Indonesia untuk membantu koreksi karakter awal
+  static const Set<String> _validRegionPrefixes = {
+    'A', 'B', 'D', 'E', 'F', 'G', 'H', 'K', 'L', 'M', 'N', 'P', 'R', 'S', 'T', 'W', 'Z',
+    'AA', 'AB', 'AD', 'AE', 'AG',
+    'BA', 'BB', 'BD', 'BE', 'BG', 'BH', 'BK', 'BL', 'BM', 'BN', 'BP',
+    'CC', 'CD',
+    'DA', 'DB', 'DC', 'DD', 'DE', 'DG', 'DH', 'DK', 'DL', 'DM', 'DN', 'DP', 'DR', 'DT', 'DW',
+    'EA', 'EB', 'ED',
+    'KB', 'KH', 'KT', 'KU',
+    'PA', 'PB', 'PG', 'PS', 'PT', 'PY',
+    'RI',
+  };
 
   @override
   void initState() {
@@ -107,6 +137,10 @@ class _LprHomePageState extends State<LprHomePage> {
   Future<void> _initModel() async {
     try {
       final options = InterpreterOptions()..threads = 4;
+      try {
+        options.useNnApiForAndroid = true;
+      } catch (_) {}
+
       _interpreter = await Interpreter.fromAsset(
         'assets/models/best.tflite',
         options: options,
@@ -129,6 +163,37 @@ class _LprHomePageState extends State<LprHomePage> {
         _statusMessage = 'Gagal memuat model: $e';
       });
     }
+  }
+
+  _LetterboxResult _applyLetterbox(img.Image src, int targetSize) {
+    final srcW = src.width;
+    final srcH = src.height;
+    final scale = math.min(targetSize / srcW, targetSize / srcH);
+    final newW = (srcW * scale).round();
+    final newH = (srcH * scale).round();
+
+    final resized = img.copyResize(
+      src,
+      width: newW,
+      height: newH,
+      interpolation: img.Interpolation.linear,
+    );
+
+    // Kanvas 640x640 dengan warna abu-abu standar YOLO (114, 114, 114)
+    final canvas = img.Image(width: targetSize, height: targetSize);
+    img.fill(canvas, color: img.ColorRgb8(114, 114, 114));
+
+    final padX = ((targetSize - newW) / 2).floor();
+    final padY = ((targetSize - newH) / 2).floor();
+
+    img.compositeImage(canvas, resized, dstX: padX, dstY: padY);
+
+    return _LetterboxResult(
+      image: canvas,
+      scale: scale,
+      padX: padX.toDouble(),
+      padY: padY.toDouble(),
+    );
   }
 
   Future<void> _pickAndDetect(ImageSource source) async {
@@ -156,16 +221,16 @@ class _LprHomePageState extends State<LprHomePage> {
       _origWidth = orientedImage.width;
       _origHeight = orientedImage.height;
 
-      // 1. Resize gambar ke 640x640 untuk YOLOv8
-      final resized =
-          img.copyResize(orientedImage, width: inputSize, height: inputSize);
+      // 1. Letterbox resize proporsional ke 640x640 agar plat tidak gepeng/distorsi
+      final letterbox = _applyLetterbox(orientedImage, inputSize);
+      final letterboxedImg = letterbox.image;
 
       // 2. Susun input tensor format NCHW [1, 3, 640, 640]
       final inputBuffer = Float32List(1 * 3 * inputSize * inputSize);
       const int channelSize = inputSize * inputSize;
       for (int y = 0; y < inputSize; y++) {
         for (int x = 0; x < inputSize; x++) {
-          final pixel = resized.getPixel(x, y);
+          final pixel = letterboxedImg.getPixel(x, y);
           final idx = y * inputSize + x;
           inputBuffer[idx] = pixel.r / 255.0;
           inputBuffer[channelSize + idx] = pixel.g / 255.0;
@@ -174,7 +239,7 @@ class _LprHomePageState extends State<LprHomePage> {
       }
       final input = inputBuffer.reshape([1, 3, inputSize, inputSize]);
 
-      // 3. Siapkan output tensor [1, 7, 8400]
+      // 3. Siapkan output tensor [1, 4 + numClasses, 8400]
       final numChannels = 4 + _labels.length;
       const int numAnchors = 8400;
       final output = List.generate(
@@ -188,7 +253,7 @@ class _LprHomePageState extends State<LprHomePage> {
       // 4. Jalankan inferensi TFLite
       _interpreter!.run(input, output);
 
-      // 5. Parsing kandidat deteksi
+      // 5. Parsing kandidat deteksi dengan threshold khusus untuk plat nomor
       final List<DetectionBox> candidates = [];
       final preds = output[0];
 
@@ -204,7 +269,14 @@ class _LprHomePageState extends State<LprHomePage> {
           }
         }
 
-        if (maxScore >= confThreshold && bestClass != -1) {
+        if (bestClass == -1) continue;
+
+        final labelName = _labels[bestClass];
+        final activeThreshold = (labelName == 'license_plate')
+            ? plateConfThreshold
+            : vehicleConfThreshold;
+
+        if (maxScore >= activeThreshold) {
           double cx = preds[0][i];
           double cy = preds[1][i];
           double w = preds[2][i];
@@ -217,34 +289,39 @@ class _LprHomePageState extends State<LprHomePage> {
             h *= inputSize;
           }
 
-          final double scaleX = _origWidth / inputSize;
-          final double scaleY = _origHeight / inputSize;
+          // Kembalikan koordinat dari ruang letterbox 640x640 ke gambar asli
+          final double origCx = (cx - letterbox.padX) / letterbox.scale;
+          final double origCy = (cy - letterbox.padY) / letterbox.scale;
+          final double origW = w / letterbox.scale;
+          final double origH = h / letterbox.scale;
 
           final double x1 =
-              ((cx - w / 2) * scaleX).clamp(0.0, _origWidth.toDouble());
+              (origCx - origW / 2).clamp(0.0, _origWidth.toDouble());
           final double y1 =
-              ((cy - h / 2) * scaleY).clamp(0.0, _origHeight.toDouble());
+              (origCy - origH / 2).clamp(0.0, _origHeight.toDouble());
           final double x2 =
-              ((cx + w / 2) * scaleX).clamp(0.0, _origWidth.toDouble());
+              (origCx + origW / 2).clamp(0.0, _origWidth.toDouble());
           final double y2 =
-              ((cy + h / 2) * scaleY).clamp(0.0, _origHeight.toDouble());
+              (origCy + origH / 2).clamp(0.0, _origHeight.toDouble());
 
-          candidates.add(DetectionBox(
-            x1: x1,
-            y1: y1,
-            x2: x2,
-            y2: y2,
-            classId: bestClass,
-            label: _labels[bestClass],
-            confidence: maxScore,
-          ));
+          if ((x2 - x1) > 4 && (y2 - y1) > 4) {
+            candidates.add(DetectionBox(
+              x1: x1,
+              y1: y1,
+              x2: x2,
+              y2: y2,
+              classId: bestClass,
+              label: labelName,
+              confidence: maxScore,
+            ));
+          }
         }
       }
 
       // 6. Non-Maximum Suppression (NMS)
       final finalBoxes = _applyNMS(candidates, iouThreshold);
 
-      // 7. Smart Crop + Image Enhancement + Indonesian Plate OCR
+      // 7. Smart Crop + Quiet Zone Padding + Dual-Pass Indonesian Plate OCR
       final tempDir = Directory.systemTemp;
       int cropIdx = 0;
 
@@ -253,11 +330,11 @@ class _LprHomePageState extends State<LprHomePage> {
           final boxW = box.x2 - box.x1;
           final boxH = box.y2 - box.y1;
 
-          // Lebarkan sisi kiri & kanan 6% agar kode wilayah aman
-          final padX = boxW * 0.06;
-          // Tambah 2% di atas, dan pangkas 26% bagian bawah (area bulan/tahun & dudukan plat)
-          final padTop = boxH * 0.02;
-          final effectiveHeight = boxH * 0.74;
+          // Beri margin kiri/kanan 8% dan atas 4% agar karakter tepi tidak terpotong
+          final padX = boxW * 0.08;
+          final padTop = boxH * 0.04;
+          // Ambil 85% tinggi kotak (pangkas 15% paling bawah saja agar aman saat plat miring)
+          final effectiveHeight = boxH * 0.85;
 
           final cropX = math.max(0, (box.x1 - padX).round());
           final cropY = math.max(0, (box.y1 - padTop).round());
@@ -275,9 +352,9 @@ class _LprHomePageState extends State<LprHomePage> {
               height: cropH,
             );
 
-            // Upscaling jika lebar potongan kecil (< 420px)
-            if (cropped.width < 420) {
-              final scale = (420 / cropped.width).clamp(1.5, 3.0);
+            // Upscaling ke minimal lebar 520px untuk plat kecil/jauh
+            if (cropped.width < 520) {
+              final scale = (520 / cropped.width).clamp(1.5, 3.5);
               cropped = img.copyResize(
                 cropped,
                 width: (cropped.width * scale).round(),
@@ -286,21 +363,54 @@ class _LprHomePageState extends State<LprHomePage> {
               );
             }
 
-            // Tingkatkan kontras ringan agar tepi karakter lebih tegas
-            cropped = img.adjustColor(cropped, contrast: 1.25);
-
-            final cropFile =
-                File('${tempDir.path}/plate_crop_${cropIdx++}.jpg');
-            await cropFile.writeAsBytes(img.encodeJpg(cropped, quality: 95));
-
-            final inputImage = InputImage.fromFile(cropFile);
-            final recognizedText =
-                await _textRecognizer.processImage(inputImage);
-
-            box.plateText = _extractAndCleanIndonesianPlate(
-              recognizedText,
-              cropped.height.toDouble(),
+            // Grayscale + peningkatan kontras & ketajaman karakter
+            img.Image enhanced = img.grayscale(cropped);
+            enhanced = img.adjustColor(enhanced, contrast: 1.32);
+            enhanced = img.convolution(
+              enhanced,
+              filter: [0, -1, 0, -1, 5, -1, 0, -1, 0],
+              div: 1,
             );
+
+            // Tambahkan quiet-zone padding di sekeliling potongan agar ML Kit mudah mendeteksi tepi huruf
+            final paddedNormal = _addQuietZonePadding(enhanced, 20, 235);
+
+            final normalFile =
+                File('${tempDir.path}/plate_crop_${cropIdx++}.jpg');
+            await normalFile
+                .writeAsBytes(img.encodeJpg(paddedNormal, quality: 95));
+
+            final recognizedNormal = await _textRecognizer
+                .processImage(InputImage.fromFile(normalFile));
+            String result = _extractAndCleanIndonesianPlate(
+              recognizedNormal,
+              paddedNormal.height.toDouble(),
+            );
+
+            // Pass kedua (Auto-Invert): sangat membantu untuk plat hitam tulisan putih / bayangan gelap
+            if (result == 'TIDAK TERBACA' || result.length < 4) {
+              final inverted = img.invert(img.Image.from(enhanced));
+              final paddedInverted = _addQuietZonePadding(inverted, 20, 235);
+              final invFile =
+                  File('${tempDir.path}/plate_crop_inv_${cropIdx++}.jpg');
+              await invFile
+                  .writeAsBytes(img.encodeJpg(paddedInverted, quality: 95));
+
+              final recognizedInv = await _textRecognizer
+                  .processImage(InputImage.fromFile(invFile));
+              final invResult = _extractAndCleanIndonesianPlate(
+                recognizedInv,
+                paddedInverted.height.toDouble(),
+              );
+
+              if (invResult != 'TIDAK TERBACA' &&
+                  (result == 'TIDAK TERBACA' ||
+                      invResult.length > result.length)) {
+                result = invResult;
+              }
+            }
+
+            box.plateText = result;
           }
         }
       }
@@ -322,6 +432,16 @@ class _LprHomePageState extends State<LprHomePage> {
     }
   }
 
+  img.Image _addQuietZonePadding(img.Image src, int border, int luminance) {
+    final out = img.Image(
+      width: src.width + border * 2,
+      height: src.height + border * 2,
+    );
+    img.fill(out, color: img.ColorRgb8(luminance, luminance, luminance));
+    img.compositeImage(out, src, dstX: border, dstY: border);
+    return out;
+  }
+
   String _extractAndCleanIndonesianPlate(
       RecognizedText recognizedText, double imageHeight) {
     final List<_OcrLine> validLines = [];
@@ -330,8 +450,8 @@ class _LprHomePageState extends State<LprHomePage> {
       for (final line in block.lines) {
         final box = line.boundingBox;
 
-        // Buang teks yang berada di 28% area paling bawah potongan gambar
-        if (box.top > imageHeight * 0.72) continue;
+        // Buang teks yang berada di 22% area paling bawah (umumnya tanggal pajak/dudukan)
+        if (box.top > imageHeight * 0.78) continue;
 
         final cleaned = line.text
             .toUpperCase()
@@ -344,6 +464,7 @@ class _LprHomePageState extends State<LprHomePage> {
             text: cleaned,
             height: box.height,
             top: box.top,
+            width: box.width,
           ));
         }
       }
@@ -355,53 +476,139 @@ class _LprHomePageState extends State<LprHomePage> {
         .map((e) => e.height)
         .reduce((a, b) => math.max<double>(a, b));
 
+    // Ambil hanya baris dengan tinggi huruf dominan (>= 52% dari baris terbesar)
     final dominantLines =
-        validLines.where((e) => e.height >= maxHeight * 0.55).toList();
+        validLines.where((e) => e.height >= maxHeight * 0.52).toList();
 
     dominantLines.sort((a, b) => a.top.compareTo(b.top));
 
+    // 1. Cek per baris individual untuk pola plat lengkap
     for (final item in dominantLines) {
       final normalized = _normalizePlateStructure(item.text);
       if (normalized != null) return normalized;
     }
 
+    // 2. Cek gabungan baris dominan (jika plat terpisah 2 baris/blok)
     final combined = dominantLines.map((e) => e.text).join(' ');
     final combinedNormalized = _normalizePlateStructure(combined);
     if (combinedNormalized != null) return combinedNormalized;
 
+    // 3. Fallback parsial: pertahankan jika minimal terbaca angka plat (misal "1234 AB" atau "BK 1234")
+    for (final item in dominantLines) {
+      final partial = _normalizePartialPlate(item.text);
+      if (partial != null) return partial;
+    }
+
+    final partialCombined = _normalizePartialPlate(combined);
+    if (partialCombined != null) return partialCombined;
+
+    // 4. Filter format tanggal berlaku (misal "08 28" atau "11 29")
     final expiryRegex = RegExp(r'^\d{2}\s*\d{2}$');
     for (final item in dominantLines) {
-      if (!expiryRegex.hasMatch(item.text)) return item.text;
+      if (!expiryRegex.hasMatch(item.text) && item.text.length >= 2) {
+        return item.text;
+      }
     }
 
     return dominantLines.first.text;
   }
 
   String? _normalizePlateStructure(String raw) {
+    final tokens = raw.split(' ').where((t) => t.isNotEmpty).toList();
+
+    // Coba parsing berbasis token spasi jika ML Kit sudah memisahkan 2-3 bagian
+    if (tokens.length >= 2 && tokens.length <= 3) {
+      final p1 = _fixRegionPrefix(tokens[0]);
+      final p2 = _fixDigits(tokens[1]);
+      final p3 = tokens.length == 3 ? _fixSuffixLetters(tokens[2]) : '';
+
+      if (_validRegionPrefixes.contains(p1) &&
+          RegExp(r'^\d{1,4}$').hasMatch(p2) &&
+          RegExp(r'^[A-Z]{0,3}$').hasMatch(p3)) {
+        return p3.isEmpty ? '$p1 $p2' : '$p1 $p2 $p3';
+      }
+    }
+
+    // Fallback parsing karakter rapat tanpa spasi
     final compact = raw.replaceAll(' ', '');
     if (compact.length < 3 || compact.length > 9) return null;
 
-    final pattern =
-        RegExp(r'^([A-Z0-9]{1,2}?)(\d[A-Z0-9]{0,3}?)([A-Z0-9]{0,3})$');
-    final match = pattern.firstMatch(compact);
-    if (match == null) return null;
+    // Coba kecocokan 2-huruf kode wilayah terlebih dahulu (contoh: BK, BB, BL, BA, BM)
+    for (final prefixLen in [2, 1]) {
+      if (compact.length <= prefixLen + 1) continue;
 
-    String prefix = _fixLetters(match.group(1) ?? '');
-    String digits = _fixDigits(match.group(2) ?? '');
-    String suffix = _fixLetters(match.group(3) ?? '');
+      final rawPrefix = compact.substring(0, prefixLen);
+      final fixedPrefix = _fixRegionPrefix(rawPrefix);
+      if (!_validRegionPrefixes.contains(fixedPrefix)) continue;
 
-    final strictPlate = RegExp(r'^[A-Z]{1,2}\d{1,4}[A-Z]{0,3}$');
-    final candidate = '$prefix$digits$suffix';
+      final rest = compact.substring(prefixLen);
+      // Pisahkan 1-4 digit angka dan 0-3 huruf seri belakang
+      for (int digitLen = math.min(4, rest.length); digitLen >= 1; digitLen--) {
+        final rawDigits = rest.substring(0, digitLen);
+        final rawSuffix = rest.substring(digitLen);
+        if (rawSuffix.length > 3) continue;
 
-    if (!strictPlate.hasMatch(candidate)) return null;
+        final fixedDigits = _fixDigits(rawDigits);
+        final fixedSuffix = _fixSuffixLetters(rawSuffix);
 
-    return suffix.isEmpty ? '$prefix $digits' : '$prefix $digits $suffix';
+        if (RegExp(r'^\d{1,4}$').hasMatch(fixedDigits) &&
+            RegExp(r'^[A-Z]{0,3}$').hasMatch(fixedSuffix)) {
+          return fixedSuffix.isEmpty
+              ? '$fixedPrefix $fixedDigits'
+              : '$fixedPrefix $fixedDigits $fixedSuffix';
+        }
+      }
+    }
+
+    return null;
   }
 
-  String _fixLetters(String input) {
+  String? _normalizePartialPlate(String raw) {
+    final compact = raw.replaceAll(' ', '');
+    if (compact.length < 3 || compact.length > 8) return null;
+
+    // Pola angka + seri huruf (contoh: "1234 AB" saat kode wilayah depan silau)
+    final numSuffixMatch = RegExp(r'^([0-9ODQILZSGB]{3,4})([A-Z0-9]{1,3})$')
+        .firstMatch(compact);
+    if (numSuffixMatch != null) {
+      final digits = _fixDigits(numSuffixMatch.group(1)!);
+      final suffix = _fixSuffixLetters(numSuffixMatch.group(2)!);
+      if (RegExp(r'^\d{3,4}$').hasMatch(digits) &&
+          RegExp(r'^[A-Z]{1,3}$').hasMatch(suffix)) {
+        return '$digits $suffix';
+      }
+    }
+
+    // Pola kode wilayah + angka saja (contoh: "BK 1234" saat seri belakang terpotong)
+    for (final prefixLen in [2, 1]) {
+      if (compact.length <= prefixLen + 2) continue;
+      final prefix = _fixRegionPrefix(compact.substring(0, prefixLen));
+      if (!_validRegionPrefixes.contains(prefix)) continue;
+
+      final digits = _fixDigits(compact.substring(prefixLen));
+      if (RegExp(r'^\d{3,4}$').hasMatch(digits)) {
+        return '$prefix $digits';
+      }
+    }
+
+    return null;
+  }
+
+  String _fixRegionPrefix(String input) {
     return input
-        .replaceAll('0', 'O')
-        .replaceAll('1', 'I')
+        .replaceAll('0', 'D')
+        .replaceAll('1', 'T')
+        .replaceAll('2', 'Z')
+        .replaceAll('4', 'A')
+        .replaceAll('5', 'S')
+        .replaceAll('6', 'G')
+        .replaceAll('8', 'B');
+  }
+
+  String _fixSuffixLetters(String input) {
+    return input
+        .replaceAll('0', 'D')
+        .replaceAll('1', 'T')
         .replaceAll('2', 'Z')
         .replaceAll('4', 'A')
         .replaceAll('5', 'S')
