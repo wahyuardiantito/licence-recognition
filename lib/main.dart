@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -60,178 +59,6 @@ class DetectionBox {
   });
 }
 
-class _OcrLine {
-  final String text;
-  final double height;
-  final double top;
-
-  _OcrLine({
-    required this.text,
-    required this.height,
-    required this.top,
-  });
-}
-
-class _PreprocessPayload {
-  final Float32List tensorBuffer;
-  final int origWidth;
-  final int origHeight;
-  final double scale;
-  final double padX;
-  final double padY;
-  final String orientedJpgPath;
-
-  _PreprocessPayload({
-    required this.tensorBuffer,
-    required this.origWidth,
-    required this.origHeight,
-    required this.scale,
-    required this.padX,
-    required this.padY,
-    required this.orientedJpgPath,
-  });
-}
-
-/// Dijalankan di background Isolate agar UI thread tidak macet/lag
-_PreprocessPayload _preprocessImageInIsolate(
-    String imagePath, String tempDirPath, int inputSize) {
-  final bytes = File(imagePath).readAsBytesSync();
-  final decoded = img.decodeImage(bytes);
-  if (decoded == null) {
-    throw Exception('Gagal membaca file gambar.');
-  }
-
-  final oriented = img.bakeOrientation(decoded);
-  final origW = oriented.width;
-  final origH = oriented.height;
-
-  // Simpan gambar terorientasi sekali saja untuk dipakai cropping plat
-  final orientedPath = '$tempDirPath/lpr_oriented_src.jpg';
-  File(orientedPath).writeAsBytesSync(img.encodeJpg(oriented, quality: 92));
-
-  // Letterbox proporsional ke 640x640 dengan padding abu-abu (114)
-  final scale = math.min(inputSize / origW, inputSize / origH);
-  final newW = (origW * scale).round();
-  final newH = (origH * scale).round();
-
-  final resized = img.copyResize(
-    oriented,
-    width: newW,
-    height: newH,
-    interpolation: img.Interpolation.linear,
-  );
-
-  final canvas = img.Image(width: inputSize, height: inputSize);
-  img.fill(canvas, color: img.ColorRgb8(114, 114, 114));
-
-  final padX = ((inputSize - newW) / 2).floor();
-  final padY = ((inputSize - newH) / 2).floor();
-  img.compositeImage(canvas, resized, dstX: padX, dstY: padY);
-
-  final tensorBuffer = Float32List(1 * 3 * inputSize * inputSize);
-  final int channelSize = inputSize * inputSize;
-  const double inv255 = 1.0 / 255.0;
-
-  for (int y = 0; y < inputSize; y++) {
-    final rowOffset = y * inputSize;
-    for (int x = 0; x < inputSize; x++) {
-      final pixel = canvas.getPixel(x, y);
-      final idx = rowOffset + x;
-      tensorBuffer[idx] = pixel.r * inv255;
-      tensorBuffer[channelSize + idx] = pixel.g * inv255;
-      tensorBuffer[2 * channelSize + idx] = pixel.b * inv255;
-    }
-  }
-
-  return _PreprocessPayload(
-    tensorBuffer: tensorBuffer,
-    origWidth: origW,
-    origHeight: origH,
-    scale: scale,
-    padX: padX.toDouble(),
-    padY: padY.toDouble(),
-    orientedJpgPath: orientedPath,
-  );
-}
-
-/// Cropping & enhancement plat di background Isolate
-List<String> _preparePlateCropsInIsolate(
-  String orientedJpgPath,
-  String tempDirPath,
-  List<List<double>> plateCoords,
-) {
-  final bytes = File(orientedJpgPath).readAsBytesSync();
-  final oriented = img.decodeImage(bytes);
-  if (oriented == null) return [];
-
-  final origW = oriented.width;
-  final origH = oriented.height;
-  final List<String> cropPaths = [];
-
-  for (int i = 0; i < plateCoords.length; i++) {
-    final c = plateCoords[i];
-    final x1 = c[0];
-    final y1 = c[1];
-    final x2 = c[2];
-    final y2 = c[3];
-
-    final boxW = x2 - x1;
-    final boxH = y2 - y1;
-
-    final padX = boxW * 0.06;
-    final padTop = boxH * 0.03;
-    // Pangkas 20% bagian bawah (area bulan/tahun pajak) agar tidak mengganggu pembacaan
-    final effectiveHeight = boxH * 0.80;
-
-    final cropX = math.max(0, (x1 - padX).round());
-    final cropY = math.max(0, (y1 - padTop).round());
-    final cropW = math.min(origW - cropX, (boxW + 2 * padX).round());
-    final cropH = math.min(origH - cropY, (effectiveHeight + padTop).round());
-
-    if (cropW <= 10 || cropH <= 8) {
-      cropPaths.add('');
-      continue;
-    }
-
-    img.Image cropped = img.copyCrop(
-      oriented,
-      x: cropX,
-      y: cropY,
-      width: cropW,
-      height: cropH,
-    );
-
-    // Upscale ringan & cepat (linear) jika plat kecil (< 400px)
-    if (cropped.width < 400) {
-      final scale = (400 / cropped.width).clamp(1.3, 2.5);
-      cropped = img.copyResize(
-        cropped,
-        width: (cropped.width * scale).round(),
-        height: (cropped.height * scale).round(),
-        interpolation: img.Interpolation.linear,
-      );
-    }
-
-    // Kontras ringan tanpa konvolusi berat yang merusak font
-    cropped = img.adjustColor(cropped, contrast: 1.22);
-
-    // Tambah bingkai tepi 14px agar karakter pertama & terakhir tidak menempel pinggir
-    const int border = 14;
-    final padded = img.Image(
-      width: cropped.width + border * 2,
-      height: cropped.height + border * 2,
-    );
-    img.fill(padded, color: img.ColorRgb8(230, 230, 230));
-    img.compositeImage(padded, cropped, dstX: border, dstY: border);
-
-    final outPath = '$tempDirPath/plate_crop_$i.jpg';
-    File(outPath).writeAsBytesSync(img.encodeJpg(padded, quality: 92));
-    cropPaths.add(outPath);
-  }
-
-  return cropPaths;
-}
-
 class LprHomePage extends StatefulWidget {
   const LprHomePage({super.key});
 
@@ -256,8 +83,7 @@ class _LprHomePageState extends State<LprHomePage> {
   String _statusMessage = 'Menginisialisasi YOLOv8 Engine...';
 
   static const int inputSize = 640;
-  static const double vehicleConfThreshold = 0.48;
-  static const double plateConfThreshold = 0.42;
+  static const double confThreshold = 0.45;
   static const double iouThreshold = 0.45;
 
   @override
@@ -268,7 +94,6 @@ class _LprHomePageState extends State<LprHomePage> {
 
   Future<void> _initModel() async {
     try {
-      // Gunakan CPU multi-thread murni (tanpa NNAPI yang sering lambat kompilasi shader)
       final options = InterpreterOptions()..threads = 4;
       _interpreter = await Interpreter.fromAsset(
         'assets/models/best.tflite',
@@ -297,13 +122,7 @@ class _LprHomePageState extends State<LprHomePage> {
   Future<void> _pickAndDetect(ImageSource source) async {
     if (!_isModelReady || _isProcessing) return;
 
-    // Batasi maxWidth/maxHeight kamera/galeri ke 1600px agar decode & processing jauh lebih cepat
-    final XFile? picked = await _picker.pickImage(
-      source: source,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 92,
-    );
+    final XFile? picked = await _picker.pickImage(source: source);
     if (picked == null) return;
 
     setState(() {
@@ -316,19 +135,32 @@ class _LprHomePageState extends State<LprHomePage> {
     final stopwatch = Stopwatch()..start();
 
     try {
-      final tempDirPath = Directory.systemTemp.path;
-      final imagePath = _imageFile!.path;
+      final bytes = await _imageFile!.readAsBytes();
+      final decodedImage = img.decodeImage(bytes);
+      if (decodedImage == null) throw Exception('Gagal membaca file gambar.');
 
-      // 1. Decode, orientasi, dan letterbox di background Isolate
-      final prep = await Isolate.run(
-        () => _preprocessImageInIsolate(imagePath, tempDirPath, inputSize),
-      );
+      _origWidth = decodedImage.width;
+      _origHeight = decodedImage.height;
 
-      _origWidth = prep.origWidth;
-      _origHeight = prep.origHeight;
+      // 1. Resize gambar ke 640x640
+      final resized =
+          img.copyResize(decodedImage, width: inputSize, height: inputSize);
 
-      // 2. Jalankan inferensi YOLOv8 TFLite
-      final input = prep.tensorBuffer.reshape([1, 3, inputSize, inputSize]);
+      // 2. Susun input tensor format NCHW [1, 3, 640, 640]
+      final inputBuffer = Float32List(1 * 3 * inputSize * inputSize);
+      const int channelSize = inputSize * inputSize;
+      for (int y = 0; y < inputSize; y++) {
+        for (int x = 0; x < inputSize; x++) {
+          final pixel = resized.getPixel(x, y);
+          final idx = y * inputSize + x;
+          inputBuffer[idx] = pixel.r / 255.0;
+          inputBuffer[channelSize + idx] = pixel.g / 255.0;
+          inputBuffer[2 * channelSize + idx] = pixel.b / 255.0;
+        }
+      }
+      final input = inputBuffer.reshape([1, 3, inputSize, inputSize]);
+
+      // 3. Siapkan output tensor [1, 7, 8400]
       final numChannels = 4 + _labels.length;
       const int numAnchors = 8400;
       final output = List.generate(
@@ -339,9 +171,10 @@ class _LprHomePageState extends State<LprHomePage> {
         ),
       );
 
+      // 4. Jalankan inferensi TFLite
       _interpreter!.run(input, output);
 
-      // 3. Parsing kandidat deteksi
+      // 5. Parsing kandidat deteksi
       final List<DetectionBox> candidates = [];
       final preds = output[0];
 
@@ -357,14 +190,7 @@ class _LprHomePageState extends State<LprHomePage> {
           }
         }
 
-        if (bestClass == -1) continue;
-
-        final labelName = _labels[bestClass];
-        final threshold = (labelName == 'license_plate')
-            ? plateConfThreshold
-            : vehicleConfThreshold;
-
-        if (maxScore >= threshold) {
+        if (maxScore >= confThreshold && bestClass != -1) {
           double cx = preds[0][i];
           double cy = preds[1][i];
           double w = preds[2][i];
@@ -377,70 +203,77 @@ class _LprHomePageState extends State<LprHomePage> {
             h *= inputSize;
           }
 
-          final double origCx = (cx - prep.padX) / prep.scale;
-          final double origCy = (cy - prep.padY) / prep.scale;
-          final double origW = w / prep.scale;
-          final double origH = h / prep.scale;
+          final double scaleX = _origWidth / inputSize;
+          final double scaleY = _origHeight / inputSize;
 
           final double x1 =
-              (origCx - origW / 2).clamp(0.0, _origWidth.toDouble());
+              ((cx - w / 2) * scaleX).clamp(0.0, _origWidth.toDouble());
           final double y1 =
-              (origCy - origH / 2).clamp(0.0, _origHeight.toDouble());
+              ((cy - h / 2) * scaleY).clamp(0.0, _origHeight.toDouble());
           final double x2 =
-              (origCx + origW / 2).clamp(0.0, _origWidth.toDouble());
+              ((cx + w / 2) * scaleX).clamp(0.0, _origWidth.toDouble());
           final double y2 =
-              (origCy + origH / 2).clamp(0.0, _origHeight.toDouble());
+              ((cy + h / 2) * scaleY).clamp(0.0, _origHeight.toDouble());
 
-          // Filter noise kotak yang terlalu kecil
-          if ((x2 - x1) > 12 && (y2 - y1) > 8) {
-            candidates.add(DetectionBox(
-              x1: x1,
-              y1: y1,
-              x2: x2,
-              y2: y2,
-              classId: bestClass,
-              label: labelName,
-              confidence: maxScore,
-            ));
-          }
+          candidates.add(DetectionBox(
+            x1: x1,
+            y1: y1,
+            x2: x2,
+            y2: y2,
+            classId: bestClass,
+            label: _labels[bestClass],
+            confidence: maxScore,
+          ));
         }
       }
 
-      // 4. NMS per kelas + Cross-class NMS agar kotak ganda dengan kelas salah tidak menumpuk
-      final classFiltered = _applyNMS(candidates, iouThreshold);
-      final finalBoxes = _applyCrossClassNMS(classFiltered, 0.65);
+      // 6. Non-Maximum Suppression (NMS)
+      final finalBoxes = _applyNMS(candidates, iouThreshold);
 
-      // 5. Siapkan crop plat di background Isolate
-      final plateBoxes =
-          finalBoxes.where((b) => b.label == 'license_plate').toList();
+      // 7. Crop & OCR khusus untuk 'license_plate'
+      final tempDir = Directory.systemTemp;
+      int cropIdx = 0;
 
-      if (plateBoxes.isNotEmpty) {
-        final coords =
-            plateBoxes.map((b) => [b.x1, b.y1, b.x2, b.y2]).toList();
-        final orientedPath = prep.orientedJpgPath;
+      for (final box in finalBoxes) {
+        if (box.label == 'license_plate') {
+          final boxW = box.x2 - box.x1;
+          final boxH = box.y2 - box.y1;
+          final padX = boxW * 0.08;
+          final padY = boxH * 0.08;
 
-        final cropPaths = await Isolate.run(
-          () => _preparePlateCropsInIsolate(orientedPath, tempDirPath, coords),
-        );
+          final cropX = math.max(0, (box.x1 - padX).round());
+          final cropY = math.max(0, (box.y1 - padY).round());
+          final cropW =
+              math.min(_origWidth - cropX, (boxW + 2 * padX).round());
+          final cropH =
+              math.min(_origHeight - cropY, (boxH + 2 * padY).round());
 
-        // 6. Jalankan ML Kit OCR sekali per plat
-        for (int i = 0; i < plateBoxes.length; i++) {
-          final path = cropPaths[i];
-          if (path.isEmpty) {
-            plateBoxes[i].plateText = 'TIDAK TERBACA';
-            continue;
+          if (cropW > 5 && cropH > 5) {
+            final cropped = img.copyCrop(
+              decodedImage,
+              x: cropX,
+              y: cropY,
+              width: cropW,
+              height: cropH,
+            );
+
+            final cropFile =
+                File('${tempDir.path}/plate_crop_${cropIdx++}.jpg');
+            await cropFile.writeAsBytes(img.encodeJpg(cropped));
+
+            final inputImage = InputImage.fromFile(cropFile);
+            final recognizedText =
+                await _textRecognizer.processImage(inputImage);
+
+            final cleanedText = recognizedText.text
+                .replaceAll('\n', ' ')
+                .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+
+            box.plateText =
+                cleanedText.isEmpty ? 'TIDAK TERBACA' : cleanedText;
           }
-
-          final cropFile = File(path);
-          final decodedCrop = img.decodeImage(await cropFile.readAsBytes());
-          final cropHeight = (decodedCrop?.height ?? 100).toDouble();
-
-          final recognizedText = await _textRecognizer
-              .processImage(InputImage.fromFile(cropFile));
-          plateBoxes[i].plateText = _extractAndCleanIndonesianPlate(
-            recognizedText,
-            cropHeight,
-          );
         }
       }
 
@@ -450,7 +283,7 @@ class _LprHomePageState extends State<LprHomePage> {
         _detections = finalBoxes;
         _inferenceMs = stopwatch.elapsedMilliseconds;
         _isProcessing = false;
-        _statusMessage = 'Selesai ($_inferenceMs ms)';
+        _statusMessage = 'Selesai (${_inferenceMs} ms)';
       });
     } catch (e) {
       stopwatch.stop();
@@ -459,107 +292,6 @@ class _LprHomePageState extends State<LprHomePage> {
         _statusMessage = 'Error: $e';
       });
     }
-  }
-
-  String _extractAndCleanIndonesianPlate(
-      RecognizedText recognizedText, double imageHeight) {
-    final List<_OcrLine> validLines = [];
-
-    for (final block in recognizedText.blocks) {
-      for (final line in block.lines) {
-        final box = line.boundingBox;
-
-        // Abaikan teks kecil/tanggal di 22% bagian bawah potongan
-        if (box.top > imageHeight * 0.78) continue;
-
-        final cleaned = line.text
-            .toUpperCase()
-            .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim();
-
-        if (cleaned.isNotEmpty) {
-          validLines.add(_OcrLine(
-            text: cleaned,
-            height: box.height,
-            top: box.top,
-          ));
-        }
-      }
-    }
-
-    if (validLines.isEmpty) return 'TIDAK TERBACA';
-
-    final double maxHeight = validLines
-        .map((e) => e.height)
-        .reduce((a, b) => math.max<double>(a, b));
-
-    final dominantLines =
-        validLines.where((e) => e.height >= maxHeight * 0.55).toList();
-
-    dominantLines.sort((a, b) => a.top.compareTo(b.top));
-
-    for (final item in dominantLines) {
-      final normalized = _normalizePlateStructure(item.text);
-      if (normalized != null) return normalized;
-    }
-
-    final combined = dominantLines.map((e) => e.text).join(' ');
-    final combinedNormalized = _normalizePlateStructure(combined);
-    if (combinedNormalized != null) return combinedNormalized;
-
-    // Buang baris berpola tanggal pajak (contoh: "08 28")
-    final expiryRegex = RegExp(r'^\d{2}\s*\d{2}$');
-    for (final item in dominantLines) {
-      if (!expiryRegex.hasMatch(item.text)) return item.text;
-    }
-
-    return dominantLines.first.text;
-  }
-
-  String? _normalizePlateStructure(String raw) {
-    final compact = raw.replaceAll(' ', '');
-    if (compact.length < 3 || compact.length > 9) return null;
-
-    // Cocokkan struktur: [1-2 huruf wilayah] [1-4 angka] [0-3 huruf seri]
-    final match = RegExp(r'^([A-Z0-9]{1,2})(\d[0-9ODQILZSGB]{0,3})([A-Z0-9]{0,3})$')
-        .firstMatch(compact);
-    if (match == null) return null;
-
-    final prefix = _fixLetters(match.group(1)!);
-    final digits = _fixDigits(match.group(2)!);
-    final suffix = _fixLetters(match.group(3)!);
-
-    if (!RegExp(r'^[A-Z]{1,2}\d{1,4}[A-Z]{0,3}$')
-        .hasMatch('$prefix$digits$suffix')) {
-      return null;
-    }
-
-    return suffix.isEmpty ? '$prefix $digits' : '$prefix $digits $suffix';
-  }
-
-  String _fixLetters(String input) {
-    return input
-        .replaceAll('0', 'O')
-        .replaceAll('1', 'I')
-        .replaceAll('2', 'Z')
-        .replaceAll('4', 'A')
-        .replaceAll('5', 'S')
-        .replaceAll('6', 'G')
-        .replaceAll('8', 'B');
-  }
-
-  String _fixDigits(String input) {
-    return input
-        .replaceAll('O', '0')
-        .replaceAll('D', '0')
-        .replaceAll('Q', '0')
-        .replaceAll('I', '1')
-        .replaceAll('L', '1')
-        .replaceAll('Z', '2')
-        .replaceAll('S', '5')
-        .replaceAll('G', '6')
-        .replaceAll('B', '8');
   }
 
   List<DetectionBox> _applyNMS(List<DetectionBox> boxes, double threshold) {
@@ -577,32 +309,6 @@ class _LprHomePageState extends State<LprHomePage> {
           if (_calculateIoU(boxes[i], boxes[j]) > threshold) {
             suppressed[j] = true;
           }
-        }
-      }
-    }
-    return selected;
-  }
-
-  /// Menghapus kotak tumpang-tindih beda kelas (misal mobil sekaligus terdeteksi motor di kotak sama)
-  List<DetectionBox> _applyCrossClassNMS(
-      List<DetectionBox> boxes, double threshold) {
-    boxes.sort((a, b) => b.confidence.compareTo(a.confidence));
-    final List<DetectionBox> selected = [];
-    final List<bool> suppressed = List.filled(boxes.length, false);
-
-    for (int i = 0; i < boxes.length; i++) {
-      if (suppressed[i]) continue;
-      selected.add(boxes[i]);
-
-      for (int j = i + 1; j < boxes.length; j++) {
-        if (suppressed[j]) continue;
-        // Jangan saling menekan antara plat nomor dan kendaraan
-        final isPlatePair = (boxes[i].label == 'license_plate') !=
-            (boxes[j].label == 'license_plate');
-        if (isPlatePair) continue;
-
-        if (_calculateIoU(boxes[i], boxes[j]) > threshold) {
-          suppressed[j] = true;
         }
       }
     }
@@ -697,7 +403,7 @@ class _LprHomePageState extends State<LprHomePage> {
                           ),
                         ),
                         Text(
-                          'YOLOv8n + Smart Plate OCR',
+                          'YOLOv8n + ML Kit OCR',
                           style: TextStyle(
                             fontSize: 12,
                             color: Color(0xFF94A3B8),
@@ -706,6 +412,7 @@ class _LprHomePageState extends State<LprHomePage> {
                       ],
                     ),
                   ),
+                  // Status Pill
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 6),
@@ -748,7 +455,7 @@ class _LprHomePageState extends State<LprHomePage> {
               ),
             ),
 
-            // --- RINGKASAN DETEKSI ---
+            // --- RINGKASAN DETEKSI (STATISTIK BAR) ---
             if (_imageFile != null && !_isProcessing)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -826,6 +533,8 @@ class _LprHomePageState extends State<LprHomePage> {
                           ),
                         ),
                       ),
+
+                    // Overlay Loading saat inferensi berjalan
                     if (_isProcessing)
                       Container(
                         color: const Color(0xFF0F172A).withOpacity(0.75),
@@ -918,6 +627,7 @@ class _LprHomePageState extends State<LprHomePage> {
                               ),
                             ],
                           ),
+                          // Tampilan ala Pelat Nomor
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
@@ -1158,17 +868,20 @@ class HudBoundingBoxPainter extends CustomPainter {
       final color = _getColor(box.classId);
       final rect = Rect.fromLTRB(box.x1, box.y1, box.x2, box.y2);
 
+      // 1. Fill semi-transparan tipis di dalam kotak
       final fillPaint = Paint()
         ..color = color.withOpacity(0.12)
         ..style = PaintingStyle.fill;
       canvas.drawRect(rect, fillPaint);
 
+      // 2. Garis tepi tipis
       final borderPaint = Paint()
         ..color = color.withOpacity(0.65)
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth * 0.6;
       canvas.drawRect(rect, borderPaint);
 
+      // 3. Sudut siku tebal bergaya HUD / Scanner
       final cornerPaint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
@@ -1178,15 +891,20 @@ class HudBoundingBoxPainter extends CustomPainter {
       final cLenX = math.min(cornerLength, rect.width / 3);
       final cLenY = math.min(cornerLength, rect.height / 3);
 
+      // Kiri Atas
       canvas.drawLine(rect.topLeft, rect.topLeft + Offset(cLenX, 0), cornerPaint);
       canvas.drawLine(rect.topLeft, rect.topLeft + Offset(0, cLenY), cornerPaint);
+      // Kanan Atas
       canvas.drawLine(rect.topRight, rect.topRight + Offset(-cLenX, 0), cornerPaint);
       canvas.drawLine(rect.topRight, rect.topRight + Offset(0, cLenY), cornerPaint);
+      // Kiri Bawah
       canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(cLenX, 0), cornerPaint);
       canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(0, -cLenY), cornerPaint);
+      // Kanan Bawah
       canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(-cLenX, 0), cornerPaint);
       canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(0, -cLenY), cornerPaint);
 
+      // 4. Label Pill di atas kotak
       final labelText = box.plateText != null
           ? '${box.plateText}'
           : '${box.label} ${(box.confidence * 100).toStringAsFixed(0)}%';
