@@ -129,7 +129,7 @@ _PreprocessPayload _preprocessImageInIsolate(
   img.compositeImage(canvas, resized, dstX: padX, dstY: padY);
 
   final tensorBuffer = Float32List(1 * 3 * inputSize * inputSize);
-  const int channelSize = inputSize * inputSize;
+  final int channelSize = inputSize * inputSize;
   const double inv255 = 1.0 / 255.0;
 
   for (int y = 0; y < inputSize; y++) {
