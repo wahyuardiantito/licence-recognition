@@ -28,7 +28,7 @@ jobs:
 
       - name: Generate Kerangka Android Otomatis
         run: |
-          flutter create --platforms=android --org com.example .
+          flutter create --platforms=android --org com.example --project-name platrecognition .
           cp android_config/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp android_config/proguard-rules.pro android/app/proguard-rules.pro
 
