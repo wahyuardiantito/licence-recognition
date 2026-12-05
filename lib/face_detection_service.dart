@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
@@ -127,15 +128,19 @@ class FaceDetectionService {
     if (decoded == null) throw const FormatException('Invalid face image');
     final oriented = img.bakeOrientation(decoded);
 
-    final cropSide = (math.max(faceBounds.width, faceBounds.height) * 1.25)
-        .round()
-        .clamp(1, math.max(oriented.width, oriented.height));
+    final cropSide =
+        (math.max(faceBounds.width, faceBounds.height) * 1.25)
+            .round()
+            .clamp(1, math.max(oriented.width, oriented.height))
+            .toInt();
     final left = (faceBounds.center.dx - cropSide / 2)
         .floor()
-        .clamp(0, oriented.width - 1);
+        .clamp(0, oriented.width - 1)
+        .toInt();
     final top = (faceBounds.center.dy - cropSide / 2)
         .floor()
-        .clamp(0, oriented.height - 1);
+        .clamp(0, oriented.height - 1)
+        .toInt();
     final cropWidth = math.min(cropSide, oriented.width - left);
     final cropHeight = math.min(cropSide, oriented.height - top);
     final faceCrop = img.copyCrop(
