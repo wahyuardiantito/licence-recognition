@@ -202,11 +202,20 @@ class _PilotPageState extends State<PilotPage> {
         appBar: AppBar(
           title: const Text('Administrasi Pilot Lokal'),
           actions: [
-            IconButton(tooltip: 'Keluar pilot', onPressed: widget.onExit, icon: const Icon(Icons.logout_rounded)),
+            IconButton(
+              tooltip: 'Muat ulang',
+              onPressed: _reload,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+            IconButton(
+              tooltip: 'Keluar pilot',
+              onPressed: widget.onExit,
+              icon: const Icon(Icons.logout_rounded),
+            ),
           ],
           bottom: const TabBar(tabs: [
-            Tab(text: 'Administrasi'),
-            Tab(text: 'Log Lokal'),
+            Tab(icon: Icon(Icons.folder_shared_outlined), text: 'Registrasi'),
+            Tab(icon: Icon(Icons.history_rounded), text: 'Log Lokal'),
           ]),
         ),
         body: _isLoading
@@ -261,11 +270,13 @@ class _PilotPageState extends State<PilotPage> {
 
   Widget _buildAdminTab(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       children: [
-        ListTile(
+        Card(
+          child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.dataset_outlined)),
           title: const Text('Data sintetis'),
-          subtitle: const Text('Reset ke seed pilot offline'),
+          subtitle: const Text('Reset ke data awal pilot offline'),
           trailing: IconButton(
             tooltip: 'Reset data pilot',
             onPressed: () async {
@@ -274,7 +285,9 @@ class _PilotPageState extends State<PilotPage> {
             },
             icon: const Icon(Icons.restart_alt_rounded),
           ),
+          ),
         ),
+        const SizedBox(height: 8),
         const Divider(),
         ListTile(title: const Text('Orang'), trailing: IconButton(onPressed: _addPerson, icon: const Icon(Icons.add_rounded))),
         ..._persons.map((item) => ListTile(
@@ -310,16 +323,44 @@ class _PilotPageState extends State<PilotPage> {
   }
 
   Widget _buildLogTab(BuildContext context) {
-    if (_checks.isEmpty) return const Center(child: Text('Belum ada keputusan pilot lokal'));
+    if (_checks.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.fact_check_outlined, size: 44),
+              SizedBox(height: 12),
+              Text('Belum ada keputusan pilot lokal'),
+            ],
+          ),
+        ),
+      );
+    }
     return ListView.builder(
       padding: const EdgeInsets.all(12),
       itemCount: _checks.length,
       itemBuilder: (_, index) {
         final item = _checks[index];
-        return ListTile(
-          title: Text(item.plate ?? 'Plat tidak terbaca'),
-          subtitle: Text('${item.decision} · ${item.faceQuality}\n${item.reason}\n${item.createdAt}'),
-          isThreeLine: true,
+        final allowed = item.decision == 'allow';
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: allowed
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : Theme.of(context).colorScheme.secondaryContainer,
+              child: Icon(
+                allowed ? Icons.check_circle_outline : Icons.manage_search,
+              ),
+            ),
+            title: Text(item.plate ?? 'Plat tidak terbaca'),
+            subtitle: Text(
+              '${allowed ? 'Izinkan' : 'Tinjau'} · ${item.faceQuality}\n${item.reason}\n${item.createdAt}',
+            ),
+            isThreeLine: true,
+          ),
         );
       },
     );

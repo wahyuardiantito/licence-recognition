@@ -214,9 +214,9 @@ class _AdminPageState extends State<AdminPage> {
           ],
           bottom: const TabBar(
             tabs: [
-              Tab(text: 'Orang'),
-              Tab(text: 'Kendaraan'),
-              Tab(text: 'Otorisasi'),
+              Tab(icon: Icon(Icons.people_outline_rounded), text: 'Orang'),
+              Tab(icon: Icon(Icons.directions_car_outlined), text: 'Kendaraan'),
+              Tab(icon: Icon(Icons.verified_user_outlined), text: 'Otorisasi'),
             ],
           ),
         ),

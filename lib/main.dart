@@ -15,6 +15,8 @@ import 'auth_storage.dart';
 import 'gate_api.dart';
 import 'gate_models.dart';
 import 'login_page.dart';
+import 'app_brand.dart';
+import 'app_splash_page.dart';
 import 'pilot_database.dart';
 import 'pilot_page.dart';
 import 'plate_text_parser.dart';
@@ -35,8 +37,40 @@ ThemeData _buildAppTheme(Brightness brightness) {
     brightness: brightness,
     colorScheme: colorScheme,
     scaffoldBackgroundColor:
-        isDark ? const Color(0xFF151B19) : const Color(0xFFF5F7F6),
+        isDark ? const Color(0xFF111816) : const Color(0xFFF2F5F3),
     useMaterial3: true,
+    fontFamily: 'Roboto',
+    appBarTheme: AppBarTheme(
+      backgroundColor: isDark ? const Color(0xFF111816) : const Color(0xFFF2F5F3),
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      elevation: 0,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: isDark ? const Color(0xFF1B2421) : Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: isDark ? const Color(0xFF1B2421) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+    ),
   );
 }
 
@@ -54,6 +88,7 @@ class _LprAppState extends State<LprApp> {
   String? _role;
   bool _isCheckingSession = true;
   bool _isPilotMode = false;
+  bool _showSplash = true;
 
   @override
   void initState() {
@@ -134,7 +169,11 @@ class _LprAppState extends State<LprApp> {
       theme: _buildAppTheme(Brightness.light),
       darkTheme: _buildAppTheme(Brightness.dark),
       themeMode: ThemeMode.system,
-      home: _isCheckingSession
+      home: _showSplash
+          ? AppSplashPage(onFinished: () {
+              setState(() => _showSplash = false);
+            })
+          : _isCheckingSession
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _isPilotMode
               ? LprHomePage(
@@ -683,12 +722,26 @@ class _LprHomePageState extends State<LprHomePage> {
                 children: [
                   Row(
                     children: [
+                      const AppLogo(size: 42, compact: true),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          'PENGENALAN PLAT NOMOR',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'PENGENALAN PLAT NOMOR',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0,
+                              ),
+                            ),
+                            Text(
+                              'IndoLPR Vision',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       if (widget.isPilotMode)
