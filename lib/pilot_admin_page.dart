@@ -261,7 +261,7 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
         floatingActionButton: Builder(
           builder: (context) {
             final tabIndex = DefaultTabController.of(context).index;
-            if (tabIndex == 2) return null;
+            if (tabIndex == 2) return const SizedBox.shrink();
             return FloatingActionButton(
               onPressed: tabIndex == 0
                   ? () => _editAccount()
