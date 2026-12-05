@@ -7,14 +7,27 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
+import 'plate_text_parser.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-  ));
   runApp(const LprApp());
+}
+
+ThemeData _buildAppTheme(Brightness brightness) {
+  final isDark = brightness == Brightness.dark;
+  final colorScheme = ColorScheme.fromSeed(
+    seedColor: const Color(0xFF147D72),
+    brightness: brightness,
+  );
+
+  return ThemeData(
+    brightness: brightness,
+    colorScheme: colorScheme,
+    scaffoldBackgroundColor:
+        isDark ? const Color(0xFF151B19) : const Color(0xFFF5F7F6),
+    useMaterial3: true,
+  );
 }
 
 class LprApp extends StatelessWidget {
@@ -25,16 +38,9 @@ class LprApp extends StatelessWidget {
     return MaterialApp(
       title: 'IndoLPR Vision',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF38BDF8),
-          secondary: Color(0xFF818CF8),
-          surface: Color(0xFF1E293B),
-        ),
-        useMaterial3: true,
-      ),
+      theme: _buildAppTheme(Brightness.light),
+      darkTheme: _buildAppTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: const LprHomePage(),
     );
   }
@@ -90,6 +96,20 @@ class _LprHomePageState extends State<LprHomePage> {
   void initState() {
     super.initState();
     _initModel();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness:
+            isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      ),
+    );
   }
 
   Future<void> _initModel() async {
@@ -265,14 +285,8 @@ class _LprHomePageState extends State<LprHomePage> {
             final recognizedText =
                 await _textRecognizer.processImage(inputImage);
 
-            final cleanedText = recognizedText.text
-                .replaceAll('\n', ' ')
-                .replaceAll(RegExp(r'[^A-Z0-9 ]'), '')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-
             box.plateText =
-                cleanedText.isEmpty ? 'TIDAK TERBACA' : cleanedText;
+                extractPlateNumber(recognizedText.text) ?? 'TIDAK TERBACA';
           }
         }
       }
@@ -351,136 +365,71 @@ class _LprHomePageState extends State<LprHomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final carCount = _detections.where((d) => d.classId == 0).length;
     final plateList = _detections.where((d) => d.classId == 1).toList();
     final motoCount = _detections.where((d) => d.classId == 2).length;
+    final statusColor = _statusMessage.startsWith('Error') ||
+            _statusMessage.startsWith('Gagal')
+        ? colorScheme.error
+        : _isModelReady
+            ? colorScheme.primary
+            : colorScheme.tertiary;
 
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            // --- HEADER MODERN ---
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-                border: Border(
-                  bottom: BorderSide(color: Color(0xFF334155), width: 1),
-                ),
-              ),
-              child: Row(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF38BDF8).withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: const Color(0xFF38BDF8).withOpacity(0.4),
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.document_scanner_rounded,
-                      color: Color(0xFF38BDF8),
-                      size: 24,
+                  Text(
+                    'IndoLPR Vision',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'IndoLPR Vision',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                        Text(
-                          'YOLOv8n + ML Kit OCR',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 2),
+                  Text(
+                    'Deteksi kendaraan dan nomor plat',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  // Status Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _isModelReady
-                          ? const Color(0xFF10B981).withOpacity(0.15)
-                          : const Color(0xFFF59E0B).withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: _isModelReady
-                            ? const Color(0xFF10B981).withOpacity(0.5)
-                            : const Color(0xFFF59E0B).withOpacity(0.5),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.circle,
-                          size: 8,
-                          color: _isModelReady
-                              ? const Color(0xFF10B981)
-                              : const Color(0xFFF59E0B),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
+                  const SizedBox(height: 9),
+                  Row(
+                    children: [
+                      Icon(Icons.circle, size: 8, color: statusColor),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
                           _statusMessage,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: _isModelReady
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFFFBBF24),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
 
-            // --- RINGKASAN DETEKSI (STATISTIK BAR) ---
             if (_imageFile != null && !_isProcessing)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                 child: Row(
                   children: [
-                    _StatChip(
-                      icon: Icons.directions_car_filled_rounded,
-                      label: 'Mobil',
-                      count: carCount,
-                      color: const Color(0xFF38BDF8),
-                    ),
-                    const SizedBox(width: 8),
-                    _StatChip(
-                      icon: Icons.two_wheeler_rounded,
-                      label: 'Motor',
-                      count: motoCount,
-                      color: const Color(0xFFFB923C),
-                    ),
-                    const SizedBox(width: 8),
-                    _StatChip(
-                      icon: Icons.pin_rounded,
-                      label: 'Plat',
-                      count: plateList.length,
-                      color: const Color(0xFF34D399),
-                    ),
+                    _SummaryMetric(label: 'Mobil', count: carCount),
+                    _SummaryDivider(color: colorScheme.outlineVariant),
+                    _SummaryMetric(label: 'Motor', count: motoCount),
+                    _SummaryDivider(color: colorScheme.outlineVariant),
+                    _SummaryMetric(label: 'Plat', count: plateList.length),
                   ],
                 ),
               ),
@@ -488,18 +437,11 @@ class _LprHomePageState extends State<LprHomePage> {
             // --- KANVAS GAMBAR INTERAKTIF ---
             Expanded(
               child: Container(
-                margin: const EdgeInsets.all(16),
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF334155), width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.35),
-                      blurRadius: 16,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colorScheme.outlineVariant),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Stack(
@@ -534,16 +476,15 @@ class _LprHomePageState extends State<LprHomePage> {
                         ),
                       ),
 
-                    // Overlay Loading saat inferensi berjalan
                     if (_isProcessing)
                       Container(
-                        color: const Color(0xFF0F172A).withOpacity(0.75),
+                        color: colorScheme.scrim.withOpacity(0.56),
                         child: const Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               CircularProgressIndicator(
-                                color: Color(0xFF38BDF8),
+                                color: Colors.white,
                               ),
                               SizedBox(height: 14),
                               Text(
@@ -562,93 +503,64 @@ class _LprHomePageState extends State<LprHomePage> {
               ),
             ),
 
-            // --- HASIL PEMBACAAN PELAT NOMOR ---
             if (plateList.isNotEmpty)
-              Container(
-                height: 105,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+              SizedBox(
+                height: 78,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
                   itemCount: plateList.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  separatorBuilder: (_, __) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: VerticalDivider(
+                      width: 24,
+                      thickness: 1,
+                      color: colorScheme.outlineVariant,
+                    ),
+                  ),
                   itemBuilder: (context, idx) {
                     final p = plateList[idx];
                     final plateStr = p.plateText ?? '-';
-                    return Container(
-                      width: 240,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: const Color(0xFF34D399).withOpacity(0.6),
-                          width: 1.5,
-                        ),
-                      ),
+                    return SizedBox(
+                      width: 220,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color:
-                                      const Color(0xFF34D399).withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
+                              Expanded(
                                 child: Text(
-                                  'PLAT #${idx + 1} • ${(p.confidence * 100).toStringAsFixed(0)}%',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF34D399),
+                                  'Plat ${idx + 1}  ·  ${(p.confidence * 100).toStringAsFixed(0)}% yakin',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
                                   ),
                                 ),
                               ),
-                              InkWell(
-                                onTap: () => _copyPlate(plateStr),
-                                borderRadius: BorderRadius.circular(8),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(4.0),
-                                  child: Icon(
-                                    Icons.copy_rounded,
-                                    size: 16,
-                                    color: Color(0xFF94A3B8),
+                              Tooltip(
+                                message: 'Salin nomor plat',
+                                child: IconButton(
+                                  onPressed: () => _copyPlate(plateStr),
+                                  icon: const Icon(Icons.copy_rounded),
+                                  iconSize: 18,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 36,
+                                    height: 36,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          // Tampilan ala Pelat Nomor
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.black, width: 2),
-                            ),
-                            child: Text(
-                              plateStr,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.black,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 2.0,
-                                fontFamily: 'monospace',
-                              ),
+                          Text(
+                            plateStr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'monospace',
                             ),
                           ),
                         ],
@@ -658,30 +570,27 @@ class _LprHomePageState extends State<LprHomePage> {
                 ),
               ),
 
-            // --- TOMBOL AKSI BAWAH ---
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
               child: Row(
                 children: [
                   Expanded(
-                    child: _GradientActionButton(
-                      icon: Icons.camera_alt_rounded,
-                      label: 'Ambil Foto',
-                      colors: const [Color(0xFF0284C7), Color(0xFF2563EB)],
-                      onTap: _isModelReady && !_isProcessing
+                    child: FilledButton.icon(
+                      onPressed: _isModelReady && !_isProcessing
                           ? () => _pickAndDetect(ImageSource.camera)
                           : null,
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('Ambil Foto'),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _GradientActionButton(
-                      icon: Icons.photo_library_rounded,
-                      label: 'Pilih Galeri',
-                      colors: const [Color(0xFF4F46E5), Color(0xFF7C3AED)],
-                      onTap: _isModelReady && !_isProcessing
+                    child: OutlinedButton.icon(
+                      onPressed: _isModelReady && !_isProcessing
                           ? () => _pickAndDetect(ImageSource.gallery)
                           : null,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('Pilih Galeri'),
                     ),
                   ),
                 ],
@@ -694,82 +603,33 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Widget _buildEmptyPlaceholder() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: const Color(0xFF38BDF8).withOpacity(0.08),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.add_a_photo_outlined,
-            size: 48,
-            color: Color(0xFF38BDF8),
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Siap Memindai Kendaraan',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 40),
-          child: Text(
-            'Ambil foto dari kamera atau pilih gambar dari galeri untuk mendeteksi mobil, motor, dan nomor polisi.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: Color(0xFF94A3B8),
-              height: 1.4,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final int count;
-  final Color color;
-
-  const _StatChip({
-    required this.icon,
-    required this.label,
-    required this.count,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1E293B),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withOpacity(0.35)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 6),
+            Icon(
+              Icons.document_scanner_outlined,
+              size: 34,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 14),
             Text(
-              '$count $label',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: color,
+              'Siap memindai kendaraan',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Ambil foto atau pilih gambar untuk mendeteksi kendaraan dan nomor plat.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.4,
               ),
             ),
           ],
@@ -779,63 +639,53 @@ class _StatChip extends StatelessWidget {
   }
 }
 
-class _GradientActionButton extends StatelessWidget {
-  final IconData icon;
+class _SummaryMetric extends StatelessWidget {
   final String label;
-  final List<Color> colors;
-  final VoidCallback? onTap;
+  final int count;
 
-  const _GradientActionButton({
-    required this.icon,
+  const _SummaryMetric({
     required this.label,
-    required this.colors,
-    this.onTap,
+    required this.count,
   });
 
   @override
   Widget build(BuildContext context) {
-    final disabled = onTap == null;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(vertical: 15),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: disabled
-                  ? [const Color(0xFF334155), const Color(0xFF334155)]
-                  : colors,
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            '$count',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: disabled
-                ? []
-                : [
-                    BoxShadow(
-                      color: colors.last.withOpacity(0.35),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: Colors.white, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-            ],
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
-        ),
+        ],
       ),
+    );
+  }
+}
+
+class _SummaryDivider extends StatelessWidget {
+  final Color color;
+
+  const _SummaryDivider({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 20,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      color: color,
     );
   }
 }
@@ -860,51 +710,18 @@ class HudBoundingBoxPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final strokeWidth = math.max(2.5, size.width / 240);
-    final cornerLength = math.max(14.0, size.width / 35);
-    final fontSize = math.max(14.0, size.width / 42);
+    final strokeWidth = math.max(2.0, size.width / 500);
+    final fontSize = math.max(12.0, size.width / 55);
 
     for (final box in detections) {
       final color = _getColor(box.classId);
       final rect = Rect.fromLTRB(box.x1, box.y1, box.x2, box.y2);
-
-      // 1. Fill semi-transparan tipis di dalam kotak
-      final fillPaint = Paint()
-        ..color = color.withOpacity(0.12)
-        ..style = PaintingStyle.fill;
-      canvas.drawRect(rect, fillPaint);
-
-      // 2. Garis tepi tipis
       final borderPaint = Paint()
-        ..color = color.withOpacity(0.65)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth * 0.6;
-      canvas.drawRect(rect, borderPaint);
-
-      // 3. Sudut siku tebal bergaya HUD / Scanner
-      final cornerPaint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth * 1.6
-        ..strokeCap = StrokeCap.round;
+        ..strokeWidth = strokeWidth;
+      canvas.drawRect(rect, borderPaint);
 
-      final cLenX = math.min(cornerLength, rect.width / 3);
-      final cLenY = math.min(cornerLength, rect.height / 3);
-
-      // Kiri Atas
-      canvas.drawLine(rect.topLeft, rect.topLeft + Offset(cLenX, 0), cornerPaint);
-      canvas.drawLine(rect.topLeft, rect.topLeft + Offset(0, cLenY), cornerPaint);
-      // Kanan Atas
-      canvas.drawLine(rect.topRight, rect.topRight + Offset(-cLenX, 0), cornerPaint);
-      canvas.drawLine(rect.topRight, rect.topRight + Offset(0, cLenY), cornerPaint);
-      // Kiri Bawah
-      canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(cLenX, 0), cornerPaint);
-      canvas.drawLine(rect.bottomLeft, rect.bottomLeft + Offset(0, -cLenY), cornerPaint);
-      // Kanan Bawah
-      canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(-cLenX, 0), cornerPaint);
-      canvas.drawLine(rect.bottomRight, rect.bottomRight + Offset(0, -cLenY), cornerPaint);
-
-      // 4. Label Pill di atas kotak
       final labelText = box.plateText != null
           ? '${box.plateText}'
           : '${box.label} ${(box.confidence * 100).toStringAsFixed(0)}%';
@@ -913,28 +730,21 @@ class HudBoundingBoxPainter extends CustomPainter {
         text: TextSpan(
           text: labelText,
           style: TextStyle(
-            color: Colors.black,
+            color: Colors.white,
             fontSize: fontSize,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w600,
+            shadows: const [
+              Shadow(color: Colors.black, blurRadius: 4),
+            ],
           ),
         ),
         textDirection: TextDirection.ltr,
-      )..layout();
+        maxLines: 1,
+        ellipsis: '...',
+      )..layout(maxWidth: math.max(0.0, size.width - box.x1));
 
-      final padH = fontSize * 0.5;
-      final padV = fontSize * 0.25;
-      final bgWidth = textPainter.width + padH * 2;
-      final bgHeight = textPainter.height + padV * 2;
-      final textY = math.max(0.0, box.y1 - bgHeight - 4);
-
-      final labelBgRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(box.x1, textY, bgWidth, bgHeight),
-        Radius.circular(fontSize * 0.35),
-      );
-
-      final labelBgPaint = Paint()..color = color;
-      canvas.drawRRect(labelBgRect, labelBgPaint);
-      textPainter.paint(canvas, Offset(box.x1 + padH, textY + padV));
+      final textY = math.max(0.0, box.y1 - textPainter.height - 4);
+      textPainter.paint(canvas, Offset(box.x1, textY));
     }
   }
 
