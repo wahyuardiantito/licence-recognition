@@ -197,15 +197,14 @@ class _PilotPageState extends State<PilotPage> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Pilot Offline - Sintetis'),
+          title: const Text('Administrasi Pilot Lokal'),
           actions: [
             IconButton(tooltip: 'Keluar pilot', onPressed: widget.onExit, icon: const Icon(Icons.logout_rounded)),
           ],
           bottom: const TabBar(tabs: [
-            Tab(text: 'Pemeriksaan'),
             Tab(text: 'Administrasi'),
             Tab(text: 'Log Lokal'),
           ]),
@@ -213,7 +212,6 @@ class _PilotPageState extends State<PilotPage> {
         body: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : TabBarView(children: [
-                _buildCheckTab(context),
                 _buildAdminTab(context),
                 _buildLogTab(context),
               ]),

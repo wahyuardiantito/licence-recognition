@@ -7,6 +7,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
+import 'package:uuid/uuid.dart';
 import 'admin_page.dart';
 import 'face_capture_page.dart';
 import 'face_detection_service.dart';
@@ -14,6 +15,7 @@ import 'auth_storage.dart';
 import 'gate_api.dart';
 import 'gate_models.dart';
 import 'login_page.dart';
+import 'pilot_database.dart';
 import 'pilot_page.dart';
 import 'plate_text_parser.dart';
 
@@ -135,7 +137,11 @@ class _LprAppState extends State<LprApp> {
       home: _isCheckingSession
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _isPilotMode
-              ? PilotPage(onExit: _logout)
+              ? LprHomePage(
+                  token: '',
+                  onLogout: _logout,
+                  isPilotMode: true,
+                )
               : _token == null
                   ? LoginPage(
                       onAuthenticated: _authenticate,
@@ -174,10 +180,12 @@ class LprHomePage extends StatefulWidget {
     super.key,
     required this.token,
     required this.onLogout,
+    this.isPilotMode = false,
   });
 
   final String token;
   final VoidCallback onLogout;
+  final bool isPilotMode;
 
   @override
   State<LprHomePage> createState() => _LprHomePageState();
@@ -474,6 +482,38 @@ class _LprHomePageState extends State<LprHomePage> {
 
     final plateNumber = plateText == 'TIDAK TERBACA' ? null : plateText;
     try {
+      if (widget.isPilotMode) {
+        final lookup = plateNumber == null
+            ? 'not_registered'
+            : await PilotDatabase.instance.lookupPlate(plateNumber);
+        if (!mounted) return;
+        final isRegistered = lookup == 'registered';
+        setState(() {
+          _gateResult = GateCheckResult(
+            checkId: const Uuid().v4(),
+            gateId: 'pilot-gate',
+            plateNormalized: plateNumber,
+            ocrConfidence: null,
+            registrationStatus:
+                isRegistered ? 'active' : lookup,
+            faceMatchStatus:
+                _faceResult?.isReady == true ? 'quality_ready' : 'quality_pending',
+            overallStatus: isRegistered
+                ? 'match'
+                : lookup == 'not_registered'
+                    ? 'not_registered'
+                    : 'needs_review',
+            decisionReason: isRegistered
+                ? 'Kendaraan terdaftar dan memiliki otorisasi aktif'
+                : lookup == 'not_registered'
+                    ? 'Plat tidak terdaftar atau tidak aktif'
+                    : 'Lookup memerlukan tinjauan petugas',
+          );
+          _isCheckingGate = false;
+        });
+        return;
+      }
+
       final result = await _gateApi.createCheck(
         token: widget.token,
         plateNumber: plateNumber,
@@ -539,6 +579,30 @@ class _LprHomePageState extends State<LprHomePage> {
     }
 
     try {
+      if (widget.isPilotMode) {
+        await PilotDatabase.instance.addGateCheck(PilotGateCheck(
+          id: _gateResult!.checkId,
+          plate: _gateResult!.plateNormalized,
+          ocrConfidence: _gateResult!.ocrConfidence,
+          faceQuality:
+              _faceResult?.isReady == true ? 'layak' : 'tidak_layak',
+          result: _gateResult!.overallStatus,
+          reason: reason,
+          decision: decision,
+          createdAt: DateTime.now().toIso8601String(),
+        ));
+        if (!mounted) return;
+        setState(() {
+          _gateDecision = GateDecisionResult(
+            checkId: _gateResult!.checkId,
+            decision: decision,
+            reason: reason,
+          );
+          _gateError = null;
+        });
+        return;
+      }
+
       final result = await _gateApi.recordDecision(
         token: widget.token,
         checkId: _gateResult!.checkId,
@@ -627,6 +691,18 @@ class _LprHomePageState extends State<LprHomePage> {
                           ),
                         ),
                       ),
+                      if (widget.isPilotMode)
+                        IconButton(
+                          tooltip: 'Administrasi dan log lokal',
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => PilotPage(onExit: widget.onLogout),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.admin_panel_settings_outlined),
+                        ),
                       IconButton(
                         tooltip: 'Deteksi wajah',
                         onPressed: () async {
