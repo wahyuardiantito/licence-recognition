@@ -1,17 +1,23 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:image/image.dart' as img;
+import 'package:tflite_flutter/tflite_flutter.dart';
 
 class FaceDetectionResult {
   const FaceDetectionResult({
     required this.isReady,
     required this.message,
     required this.faceCount,
+    this.embedding,
   });
 
   final bool isReady;
   final String message;
   final int faceCount;
+  final List<double>? embedding;
 }
 
 class FaceDetectionService {
@@ -27,8 +33,28 @@ class FaceDetectionService {
         );
 
   final FaceDetector _detector;
+  Interpreter? _interpreter;
+  Future<Interpreter>? _interpreterFuture;
 
-  Future<FaceDetectionResult> analyze(File imageFile) async {
+  static const int _inputSize = 160;
+  static const int _embeddingSize = 512;
+  static const double _embeddingScale = 0.0235294122248888;
+
+  Future<Interpreter> _getInterpreter() {
+    if (_interpreter != null) return Future.value(_interpreter);
+    return _interpreterFuture ??= Interpreter.fromAsset(
+      'assets/models/facenet.tflite',
+      options: InterpreterOptions()..threads = 2,
+    ).then((interpreter) {
+      _interpreter = interpreter;
+      return interpreter;
+    });
+  }
+
+  Future<FaceDetectionResult> analyze(
+    File imageFile, {
+    bool generateEmbedding = false,
+  }) async {
     final inputImage = InputImage.fromFile(imageFile);
     final faces = await _detector.processImage(inputImage);
 
@@ -68,12 +94,96 @@ class FaceDetectionService {
       );
     }
 
-    return FaceDetectionResult(
-      isReady: true,
-      message: 'Wajah siap untuk tahap embedding FaceNet',
-      faceCount: faces.length,
-    );
+    if (!generateEmbedding) {
+      return FaceDetectionResult(
+        isReady: true,
+        message: 'Wajah memenuhi pemeriksaan kualitas',
+        faceCount: faces.length,
+      );
+    }
+
+    try {
+      final embedding = await _createEmbedding(imageFile, face.boundingBox);
+      return FaceDetectionResult(
+        isReady: true,
+        message: 'Embedding FaceNet berhasil dibuat',
+        faceCount: faces.length,
+        embedding: embedding,
+      );
+    } catch (_) {
+      return FaceDetectionResult(
+        isReady: false,
+        message: 'Embedding FaceNet gagal dibuat',
+        faceCount: faces.length,
+      );
+    }
   }
 
-  void close() => _detector.close();
+  Future<List<double>> _createEmbedding(
+    File imageFile,
+    Rect faceBounds,
+  ) async {
+    final decoded = img.decodeImage(await imageFile.readAsBytes());
+    if (decoded == null) throw const FormatException('Invalid face image');
+    final oriented = img.bakeOrientation(decoded);
+
+    final cropSide = (math.max(faceBounds.width, faceBounds.height) * 1.25)
+        .round()
+        .clamp(1, math.max(oriented.width, oriented.height));
+    final left = (faceBounds.center.dx - cropSide / 2)
+        .floor()
+        .clamp(0, oriented.width - 1);
+    final top = (faceBounds.center.dy - cropSide / 2)
+        .floor()
+        .clamp(0, oriented.height - 1);
+    final cropWidth = math.min(cropSide, oriented.width - left);
+    final cropHeight = math.min(cropSide, oriented.height - top);
+    final faceCrop = img.copyCrop(
+      oriented,
+      x: left,
+      y: top,
+      width: cropWidth,
+      height: cropHeight,
+    );
+    final resized = img.copyResize(
+      faceCrop,
+      width: _inputSize,
+      height: _inputSize,
+      interpolation: img.Interpolation.linear,
+    );
+
+    final inputBuffer = Uint8List(_inputSize * _inputSize * 3);
+    var offset = 0;
+    for (var y = 0; y < _inputSize; y++) {
+      for (var x = 0; x < _inputSize; x++) {
+        final pixel = resized.getPixel(x, y);
+        inputBuffer[offset++] = pixel.r.toInt();
+        inputBuffer[offset++] = pixel.g.toInt();
+        inputBuffer[offset++] = pixel.b.toInt();
+      }
+    }
+
+    final output = List.generate(
+      1,
+      (_) => List<int>.filled(_embeddingSize, 0),
+    );
+    (await _getInterpreter()).run(
+      inputBuffer.reshape([1, _inputSize, _inputSize, 3]),
+      output,
+    );
+    return output.first
+        .map((value) => value * _embeddingScale)
+        .toList(growable: false);
+  }
+
+  void close() {
+    _detector.close();
+    final interpreterFuture = _interpreterFuture;
+    if (interpreterFuture != null) {
+      interpreterFuture.then<void>(
+        (interpreter) => interpreter.close(),
+        onError: (_) {},
+      );
+    }
+  }
 }

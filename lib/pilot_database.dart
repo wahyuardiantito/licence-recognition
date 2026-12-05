@@ -39,6 +39,7 @@ class PilotVehicle {
     required this.vehicleModel,
     required this.ownerName,
     required this.status,
+    this.ownerPersonId,
   });
 
   final String id;
@@ -47,6 +48,7 @@ class PilotVehicle {
   final String vehicleModel;
   final String ownerName;
   final String status;
+  final String? ownerPersonId;
 }
 
 class PilotAuthorization {
@@ -70,6 +72,8 @@ class PilotGateCheck {
     required this.createdAt,
     this.operatorUsername = 'petugas',
     this.operatorName = 'Petugas',
+    this.faceMatchStatus = 'not_checked',
+    this.faceSimilarity,
   });
 
   final String id;
@@ -82,6 +86,8 @@ class PilotGateCheck {
   final String createdAt;
   final String operatorUsername;
   final String operatorName;
+  final String faceMatchStatus;
+  final double? faceSimilarity;
 }
 
 class PilotDatabase {
@@ -96,7 +102,7 @@ class PilotDatabase {
     final path = p.join(directory.path, 'campus_gate_pilot.db');
     _database = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
     );
@@ -130,6 +136,7 @@ class PilotDatabase {
         vehicle_type TEXT NOT NULL,
         vehicle_model TEXT NOT NULL DEFAULT '',
         owner_name TEXT NOT NULL,
+        owner_person_id TEXT,
         status TEXT NOT NULL
       )
     ''');
@@ -154,7 +161,9 @@ class PilotDatabase {
         decision TEXT NOT NULL,
         created_at TEXT NOT NULL,
         operator_username TEXT NOT NULL DEFAULT 'petugas',
-        operator_name TEXT NOT NULL DEFAULT 'Petugas'
+        operator_name TEXT NOT NULL DEFAULT 'Petugas',
+        face_match_status TEXT NOT NULL DEFAULT 'not_checked',
+        face_similarity REAL
       )
     ''');
   }
@@ -189,6 +198,24 @@ class PilotDatabase {
               WHEN LOWER(TRIM(vehicle_type)) = 'motor' THEN 'Motor'
               ELSE 'Mobil'
             END
+      ''');
+    }
+    if (oldVersion < 4) {
+      await db.execute('ALTER TABLE pilot_vehicle ADD COLUMN owner_person_id TEXT');
+      await db.execute(
+        "ALTER TABLE pilot_gate_check ADD COLUMN face_match_status TEXT NOT NULL DEFAULT 'not_checked'",
+      );
+      await db.execute(
+        'ALTER TABLE pilot_gate_check ADD COLUMN face_similarity REAL',
+      );
+      await db.execute('''
+        UPDATE pilot_vehicle
+        SET owner_person_id = (
+          SELECT pilot_person.id
+          FROM pilot_person
+          WHERE pilot_person.name = pilot_vehicle.owner_name
+          LIMIT 1
+        )
       ''');
     }
   }
@@ -237,6 +264,7 @@ class PilotDatabase {
         'vehicle_type': 'Mobil',
         'vehicle_model': '',
         'owner_name': 'Pengguna Demo',
+        'owner_person_id': 'pilot-person-1',
         'status': 'active',
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -349,9 +377,44 @@ class PilotDatabase {
     await db.update('pilot_person', {'status': status}, where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> updatePerson(
+    String id,
+    String reference,
+    String name,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'pilot_person',
+        {'reference': reference, 'name': name},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'pilot_vehicle',
+        {'owner_name': name},
+        where: 'owner_person_id = ?',
+        whereArgs: [id],
+      );
+    });
+  }
+
   Future<void> deletePerson(String id) async {
     final db = await database;
-    await db.delete('pilot_person', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.update(
+        'pilot_vehicle',
+        {'owner_person_id': null},
+        where: 'owner_person_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete(
+        'pilot_authorization',
+        where: 'person_id = ?',
+        whereArgs: [id],
+      );
+      await txn.delete('pilot_person', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<List<PilotVehicle>> getVehicles() async {
@@ -364,6 +427,7 @@ class PilotDatabase {
       vehicleModel: row['vehicle_model'] as String,
       ownerName: row['owner_name'] as String,
       status: row['status'] as String,
+      ownerPersonId: row['owner_person_id'] as String?,
     )).toList();
   }
 
@@ -374,6 +438,7 @@ class PilotDatabase {
     [
     String ownerName = 'Pengguna Demo',
     String vehicleModel = '',
+    String? ownerPersonId,
   ]) async {
     final db = await database;
     final normalizedType = _normalizeVehicleType(vehicleType);
@@ -388,6 +453,7 @@ class PilotDatabase {
       'vehicle_type': normalizedType,
       'vehicle_model': normalizedModel,
       'owner_name': ownerName,
+      'owner_person_id': ownerPersonId,
       'status': 'active',
     });
   }
@@ -398,7 +464,9 @@ class PilotDatabase {
     String vehicleType,
     String ownerName,
     String vehicleModel,
-  ) async {
+    [
+    String? ownerPersonId,
+  ]) async {
     final db = await database;
     await db.update(
       'pilot_vehicle',
@@ -407,9 +475,31 @@ class PilotDatabase {
         'vehicle_type': _normalizeVehicleType(vehicleType),
         'vehicle_model': vehicleModel.trim(),
         'owner_name': ownerName,
+        'owner_person_id': ownerPersonId,
       },
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  Future<PilotVehicle?> getVehicleByPlate(String plate) async {
+    final db = await database;
+    final rows = await db.query(
+      'pilot_vehicle',
+      where: 'plate = ? AND status = ?',
+      whereArgs: [plate.trim().toUpperCase(), 'active'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return PilotVehicle(
+      id: row['id'] as String,
+      plate: row['plate'] as String,
+      vehicleType: row['vehicle_type'] as String,
+      vehicleModel: row['vehicle_model'] as String,
+      ownerName: row['owner_name'] as String,
+      status: row['status'] as String,
+      ownerPersonId: row['owner_person_id'] as String?,
     );
   }
 
@@ -475,8 +565,16 @@ class PilotDatabase {
     if (vehicleRows.isEmpty) return 'not_registered';
 
     final vehicle = vehicleRows.first;
-    final ownerName = (vehicle['owner_name'] as String?)?.trim() ?? '';
-    if (ownerName.isNotEmpty) return 'registered';
+    final ownerPersonId = vehicle['owner_person_id'] as String?;
+    if (ownerPersonId != null) {
+      final ownerRows = await db.query(
+        'pilot_person',
+        where: 'id = ? AND status = ?',
+        whereArgs: [ownerPersonId, 'active'],
+        limit: 1,
+      );
+      return ownerRows.isEmpty ? 'needs_review' : 'registered';
+    }
 
     final vehicleId = vehicle['id'] as String;
     final authorizationRows = await db.query(
@@ -501,6 +599,8 @@ class PilotDatabase {
       'created_at': check.createdAt,
       'operator_username': check.operatorUsername,
       'operator_name': check.operatorName,
+      'face_match_status': check.faceMatchStatus,
+      'face_similarity': check.faceSimilarity,
     });
   }
 
@@ -518,6 +618,8 @@ class PilotDatabase {
       createdAt: row['created_at'] as String,
       operatorUsername: row['operator_username'] as String,
       operatorName: row['operator_name'] as String,
+      faceMatchStatus: row['face_match_status'] as String,
+      faceSimilarity: (row['face_similarity'] as num?)?.toDouble(),
     )).toList();
   }
 

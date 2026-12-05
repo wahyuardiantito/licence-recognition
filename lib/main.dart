@@ -21,6 +21,7 @@ import 'pilot_admin_page.dart';
 import 'pilot_database.dart';
 import 'pilot_login_page.dart';
 import 'pilot_page.dart';
+import 'pilot_face_template_store.dart';
 import 'plate_text_parser.dart';
 
 void main() {
@@ -280,7 +281,11 @@ class _LprHomePageState extends State<LprHomePage> {
   GateDecisionResult? _gateDecision;
   String? _gateError;
   FaceDetectionResult? _faceResult;
+  double? _pilotFaceSimilarity;
+  String _pilotFaceStatus = 'not_checked';
+  bool _isComparingPilotFace = false;
   final GateApi _gateApi = GateApi();
+  final PilotFaceTemplateStore _faceTemplateStore = PilotFaceTemplateStore();
   String _statusMessage = 'Menginisialisasi YOLOv8 Engine...';
 
   static const int inputSize = 640;
@@ -348,6 +353,9 @@ class _LprHomePageState extends State<LprHomePage> {
       _gateDecision = null;
       _gateDecision = null;
       _gateError = null;
+      _faceResult = null;
+      _pilotFaceSimilarity = null;
+      _pilotFaceStatus = 'not_checked';
       _statusMessage = 'Menganalisis gambar...';
     });
 
@@ -581,6 +589,7 @@ class _LprHomePageState extends State<LprHomePage> {
           );
           _isCheckingGate = false;
         });
+        await _comparePilotFace();
         return;
       }
 
@@ -606,6 +615,67 @@ class _LprHomePageState extends State<LprHomePage> {
         _isCheckingGate = false;
       });
     }
+  }
+
+  Future<void> _comparePilotFace() async {
+    final faceEmbedding = _faceResult?.embedding;
+    final plate = _gateResult?.plateNormalized;
+    if (!widget.isPilotMode || faceEmbedding == null || plate == null) return;
+    if (_gateResult?.registrationStatus != 'active') {
+      setState(() {
+        _pilotFaceSimilarity = null;
+        _pilotFaceStatus = 'vehicle_not_authorized';
+      });
+      return;
+    }
+
+    setState(() {
+      _isComparingPilotFace = true;
+      _pilotFaceSimilarity = null;
+      _pilotFaceStatus = 'comparing';
+    });
+
+    try {
+      final vehicle = await PilotDatabase.instance.getVehicleByPlate(plate);
+      if (vehicle == null) {
+        _pilotFaceStatus = 'vehicle_unavailable';
+      } else if (vehicle.ownerPersonId == null) {
+        _pilotFaceStatus = 'owner_unlinked';
+      } else {
+        final enrolledEmbedding =
+            await _faceTemplateStore.read(vehicle.ownerPersonId!);
+        if (enrolledEmbedding == null) {
+          _pilotFaceStatus = 'template_missing';
+        } else {
+          _pilotFaceSimilarity =
+              PilotFaceTemplateStore.cosineSimilarity(
+            faceEmbedding,
+            enrolledEmbedding,
+          );
+          _pilotFaceStatus = 'manual_review';
+        }
+      }
+    } catch (_) {
+      _pilotFaceStatus = 'comparison_failed';
+    } finally {
+      if (mounted) {
+        setState(() => _isComparingPilotFace = false);
+      }
+    }
+  }
+
+  String _pilotFaceStatusMessage(String status) {
+    return switch (status) {
+      'comparing' => 'Membandingkan dengan template pemilik...',
+      'template_missing' => 'Template wajah pemilik belum didaftarkan',
+      'owner_unlinked' => 'Kendaraan belum terhubung ke data pemilik',
+      'vehicle_not_authorized' => 'Lookup tidak menunjukkan kendaraan aktif dan terdaftar',
+      'vehicle_unavailable' => 'Kendaraan aktif tidak ditemukan untuk plat ini',
+      'comparison_failed' => 'Perbandingan wajah gagal; perlu tinjauan petugas',
+      'manual_review' => 'Skor tersedia; perlu tinjauan petugas',
+      'not_checked' => 'Belum ada perbandingan FaceNet',
+      _ => 'Perlu tinjauan petugas',
+    };
   }
 
   Future<void> _recordGateDecision(String decision) async {
@@ -662,6 +732,8 @@ class _LprHomePageState extends State<LprHomePage> {
           createdAt: DateTime.now().toIso8601String(),
           operatorUsername: widget.pilotOperatorUsername,
           operatorName: widget.pilotOperatorName,
+          faceMatchStatus: _pilotFaceStatus,
+          faceSimilarity: _pilotFaceSimilarity,
         ));
         if (!mounted) return;
         setState(() {
@@ -778,15 +850,24 @@ class _LprHomePageState extends State<LprHomePage> {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Deteksi wajah',
+                        tooltip: widget.isPilotMode
+                            ? 'Pindai dan bandingkan wajah FaceNet'
+                            : 'Deteksi wajah',
                         onPressed: () async {
                           final result = await Navigator.of(context).push<FaceDetectionResult>(
                             MaterialPageRoute(
-                              builder: (_) => const FaceCapturePage(),
+                              builder: (_) => FaceCapturePage(
+                                enableFaceNet: widget.isPilotMode,
+                              ),
                             ),
                           );
                           if (result != null && mounted) {
-                            setState(() => _faceResult = result);
+                            setState(() {
+                              _faceResult = result;
+                              _pilotFaceSimilarity = null;
+                              _pilotFaceStatus = 'not_checked';
+                            });
+                            await _comparePilotFace();
                           }
                         },
                         icon: const Icon(Icons.face_retouching_natural),
@@ -1009,14 +1090,35 @@ class _LprHomePageState extends State<LprHomePage> {
             if (_faceResult != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Text(
-                  '${_faceResult!.isReady ? 'Wajah layak' : 'Wajah belum layak'}: ${_faceResult!.message}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: _faceResult!.isReady
-                        ? colorScheme.primary
-                        : colorScheme.error,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_faceResult!.isReady ? 'Wajah siap' : 'Wajah belum siap'}: ${_faceResult!.message}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: _faceResult!.isReady
+                            ? colorScheme.primary
+                            : colorScheme.error,
+                      ),
+                    ),
+                    if (widget.isPilotMode) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _pilotFaceSimilarity == null
+                            ? _pilotFaceStatusMessage(_pilotFaceStatus)
+                            : 'Cosine similarity: ${_pilotFaceSimilarity!.toStringAsFixed(3)} · keputusan tetap manual',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
+              ),
+            if (_isComparingPilotFace)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: LinearProgressIndicator(),
               ),
             if (_gateResult != null)
               Padding(

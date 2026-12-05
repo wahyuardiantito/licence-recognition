@@ -30,4 +30,5 @@ flutter:
 
   assets:
     - assets/models/best.tflite
+    - assets/models/facenet.tflite
     - assets/models/labels.txt

@@ -6,7 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'face_detection_service.dart';
 
 class FaceCapturePage extends StatefulWidget {
-  const FaceCapturePage({super.key});
+  const FaceCapturePage({super.key, this.enableFaceNet = false});
+
+  final bool enableFaceNet;
 
   @override
   State<FaceCapturePage> createState() => _FaceCapturePageState();
@@ -35,7 +37,10 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
       _isAnalyzing = true;
     });
 
-    final result = await _service.analyze(_image!);
+    final result = await _service.analyze(
+      _image!,
+      generateEmbedding: widget.enableFaceNet,
+    );
     if (!mounted) return;
     setState(() {
       _result = result;
@@ -87,7 +92,11 @@ class _FaceCapturePageState extends State<FaceCapturePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      result.isReady ? 'Wajah layak dideteksi' : 'Wajah perlu diperbaiki',
+                      result.isReady
+                        ? widget.enableFaceNet
+                          ? 'Embedding FaceNet siap'
+                          : 'Wajah layak dideteksi'
+                        : 'Wajah perlu diperbaiki',
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
