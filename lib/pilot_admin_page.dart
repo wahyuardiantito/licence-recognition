@@ -260,14 +260,22 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
         ),
         floatingActionButton: Builder(
           builder: (context) {
-            final tabIndex = DefaultTabController.of(context).index;
-            if (tabIndex == 2) return const SizedBox.shrink();
-            return FloatingActionButton(
-              onPressed: tabIndex == 0
-                  ? () => _editAccount()
-                  : () => _editVehicle(),
-              tooltip: tabIndex == 0 ? 'Tambah petugas' : 'Tambah kendaraan',
-              child: const Icon(Icons.add_rounded),
+            final tabController = DefaultTabController.of(context);
+            return AnimatedBuilder(
+              animation: tabController,
+              builder: (context, _) {
+                final tabIndex = tabController.index;
+                if (tabIndex == 2) return const SizedBox.shrink();
+                return FloatingActionButton(
+                  onPressed: tabIndex == 0
+                      ? () => _editAccount()
+                      : () => _editVehicle(),
+                  tooltip: tabIndex == 0
+                      ? 'Tambah petugas'
+                      : 'Tambah kendaraan',
+                  child: const Icon(Icons.add_rounded),
+                );
+              },
             );
           },
         ),
@@ -303,32 +311,54 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
                   : Icons.person_off_outlined),
             ),
             title: Text(account.displayName),
-            subtitle: Text('${account.username} · ${active ? 'Aktif' : 'Nonaktif'}'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Edit',
-                  onPressed: () => _editAccount(account: account),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  tooltip: active ? 'Nonaktifkan' : 'Aktifkan',
-                  onPressed: () async {
-                    await _db.setAccountStatus(account.id, active ? 'inactive' : 'active');
+            subtitle: Text(
+              '${account.username} · ${active ? 'Aktif' : 'Nonaktif'}',
+            ),
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Aksi petugas',
+              onSelected: (action) async {
+                switch (action) {
+                  case 'edit':
+                    await _editAccount(account: account);
+                  case 'toggle':
+                    await _db.setAccountStatus(
+                      account.id,
+                      active ? 'inactive' : 'active',
+                    );
                     await _reload();
-                  },
-                  icon: Icon(active
-                      ? Icons.block_rounded
-                      : Icons.check_circle_outline_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Hapus',
-                  onPressed: () => _confirmDelete(
-                    'akun petugas',
-                    () => _db.deleteAccount(account.id),
+                  case 'delete':
+                    await _confirmDelete(
+                      'akun petugas',
+                      () => _db.deleteAccount(account.id),
+                    );
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: ListTile(
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Edit'),
+                    contentPadding: EdgeInsets.zero,
                   ),
-                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+                PopupMenuItem(
+                  value: 'toggle',
+                  child: ListTile(
+                    leading: Icon(active
+                        ? Icons.block_rounded
+                        : Icons.check_circle_outline_rounded),
+                    title: Text(active ? 'Nonaktifkan' : 'Aktifkan'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    leading: Icon(Icons.delete_outline_rounded),
+                    title: Text('Hapus'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
                 ),
               ],
             ),
@@ -361,34 +391,51 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
               '${vehicle.ownerName}\n${vehicle.vehicleType} · ${active ? 'Aktif' : 'Nonaktif'}',
             ),
             isThreeLine: true,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Edit',
-                  onPressed: () => _editVehicle(vehicle: vehicle),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  tooltip: active ? 'Nonaktifkan' : 'Aktifkan',
-                  onPressed: () async {
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Aksi kendaraan',
+              onSelected: (action) async {
+                switch (action) {
+                  case 'edit':
+                    await _editVehicle(vehicle: vehicle);
+                  case 'toggle':
                     await _db.setVehicleStatus(
                       vehicle.id,
                       active ? 'inactive' : 'active',
                     );
                     await _reload();
-                  },
-                  icon: Icon(active
-                      ? Icons.block_rounded
-                      : Icons.check_circle_outline_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Hapus',
-                  onPressed: () => _confirmDelete(
-                    'kendaraan',
-                    () => _db.deleteVehicle(vehicle.id),
+                  case 'delete':
+                    await _confirmDelete(
+                      'kendaraan',
+                      () => _db.deleteVehicle(vehicle.id),
+                    );
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'edit',
+                  child: ListTile(
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Edit'),
+                    contentPadding: EdgeInsets.zero,
                   ),
-                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+                PopupMenuItem(
+                  value: 'toggle',
+                  child: ListTile(
+                    leading: Icon(active
+                        ? Icons.block_rounded
+                        : Icons.check_circle_outline_rounded),
+                    title: Text(active ? 'Nonaktifkan' : 'Aktifkan'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    leading: Icon(Icons.delete_outline_rounded),
+                    title: Text('Hapus'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
                 ),
               ],
             ),
