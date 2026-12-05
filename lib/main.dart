@@ -7,6 +7,14 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
+import 'admin_page.dart';
+import 'face_capture_page.dart';
+import 'face_detection_service.dart';
+import 'auth_storage.dart';
+import 'gate_api.dart';
+import 'gate_models.dart';
+import 'login_page.dart';
+import 'pilot_page.dart';
 import 'plate_text_parser.dart';
 
 void main() {
@@ -30,8 +38,91 @@ ThemeData _buildAppTheme(Brightness brightness) {
   );
 }
 
-class LprApp extends StatelessWidget {
+class LprApp extends StatefulWidget {
   const LprApp({super.key});
+
+  @override
+  State<LprApp> createState() => _LprAppState();
+}
+
+class _LprAppState extends State<LprApp> {
+  final AuthStorage _storage = AuthStorage();
+  final GateApi _gateApi = GateApi();
+  String? _token;
+  String? _role;
+  bool _isCheckingSession = true;
+  bool _isPilotMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    final token = await _storage.readToken();
+    if (!mounted) return;
+    if (token == null) {
+      setState(() {
+        _token = null;
+        _role = null;
+        _isCheckingSession = false;
+      });
+      return;
+    }
+
+    try {
+      final profile = await _gateApi.readCurrentUser(token);
+      if (!mounted) return;
+      setState(() {
+        _token = token;
+        _role = profile['role'] as String?;
+        _isCheckingSession = false;
+      });
+    } catch (_) {
+      await _storage.clear();
+      if (!mounted) return;
+      setState(() {
+        _token = null;
+        _role = null;
+        _isCheckingSession = false;
+      });
+    }
+  }
+
+  Future<void> _authenticate(String token) async {
+    try {
+      final profile = await _gateApi.readCurrentUser(token);
+      if (!mounted) return;
+      setState(() {
+        _token = token;
+        _role = profile['role'] as String?;
+      });
+    } catch (_) {
+      await _storage.clear();
+      if (!mounted) return;
+      setState(() {
+        _token = null;
+        _role = null;
+      });
+    }
+  }
+
+  Future<void> _logout() async {
+    await _storage.clear();
+    if (!mounted) return;
+    setState(() {
+      _token = null;
+      _role = null;
+      _isPilotMode = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _gateApi.close();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +132,20 @@ class LprApp extends StatelessWidget {
       theme: _buildAppTheme(Brightness.light),
       darkTheme: _buildAppTheme(Brightness.dark),
       themeMode: ThemeMode.system,
-      home: const LprHomePage(),
+      home: _isCheckingSession
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : _isPilotMode
+              ? PilotPage(onExit: _logout)
+              : _token == null
+                  ? LoginPage(
+                      onAuthenticated: _authenticate,
+                      onPilotMode: () {
+                        setState(() => _isPilotMode = true);
+                      },
+                    )
+                  : _role == 'registry_admin'
+                  ? AdminPage(token: _token!, onLogout: _logout)
+                  : LprHomePage(token: _token!, onLogout: _logout),
     );
   }
 }
@@ -66,7 +170,14 @@ class DetectionBox {
 }
 
 class LprHomePage extends StatefulWidget {
-  const LprHomePage({super.key});
+  const LprHomePage({
+    super.key,
+    required this.token,
+    required this.onLogout,
+  });
+
+  final String token;
+  final VoidCallback onLogout;
 
   @override
   State<LprHomePage> createState() => _LprHomePageState();
@@ -85,7 +196,13 @@ class _LprHomePageState extends State<LprHomePage> {
   List<DetectionBox> _detections = [];
   bool _isModelReady = false;
   bool _isProcessing = false;
+  bool _isCheckingGate = false;
   int _inferenceMs = 0;
+  GateCheckResult? _gateResult;
+  GateDecisionResult? _gateDecision;
+  String? _gateError;
+  FaceDetectionResult? _faceResult;
+  final GateApi _gateApi = GateApi();
   String _statusMessage = 'Menginisialisasi YOLOv8 Engine...';
 
   static const int inputSize = 640;
@@ -149,6 +266,10 @@ class _LprHomePageState extends State<LprHomePage> {
       _isProcessing = true;
       _imageFile = File(picked.path);
       _detections = [];
+      _gateResult = null;
+      _gateDecision = null;
+      _gateDecision = null;
+      _gateError = null;
       _statusMessage = 'Menganalisis gambar...';
     });
 
@@ -344,6 +465,115 @@ class _LprHomePageState extends State<LprHomePage> {
     return unionArea <= 0 ? 0.0 : interArea / unionArea;
   }
 
+  Future<void> _checkPlate(String plateText) async {
+    setState(() {
+      _isCheckingGate = true;
+      _gateError = null;
+      _gateResult = null;
+    });
+
+    final plateNumber = plateText == 'TIDAK TERBACA' ? null : plateText;
+    try {
+      final result = await _gateApi.createCheck(
+        token: widget.token,
+        plateNumber: plateNumber,
+      );
+      if (!mounted) return;
+      setState(() {
+        _gateResult = result;
+        _isCheckingGate = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _gateError = error.message;
+        _isCheckingGate = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _gateError = 'Tidak dapat terhubung ke server';
+        _isCheckingGate = false;
+      });
+    }
+  }
+
+  Future<void> _recordGateDecision(String decision) async {
+    if (_gateResult == null) return;
+
+    final reasonController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(decision == 'allow' ? 'Izinkan kendaraan' : 'Tinjau kendaraan'),
+        content: TextField(
+          controller: reasonController,
+          maxLines: 3,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            labelText: 'Alasan keputusan',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final reason = reasonController.text.trim();
+    if (reason.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Alasan keputusan wajib diisi')),
+      );
+      return;
+    }
+
+    try {
+      final result = await _gateApi.recordDecision(
+        token: widget.token,
+        checkId: _gateResult!.checkId,
+        decision: decision,
+        reason: reason,
+      );
+      if (!mounted) return;
+      setState(() {
+        _gateDecision = result;
+        _gateError = null;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _gateError = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _gateError = 'Keputusan tidak dapat dicatat ke server');
+    } finally {
+      reasonController.dispose();
+    }
+  }
+
+  String _gateResultLabel(String status) {
+    switch (status) {
+      case 'match':
+        return 'Hasil: Cocok';
+      case 'no_match':
+        return 'Hasil: Wajah tidak cocok';
+      case 'not_registered':
+        return 'Hasil: Tidak terdaftar';
+      default:
+        return 'Hasil: Perlu tinjauan petugas';
+    }
+  }
+
   void _copyPlate(String text) {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
@@ -360,6 +590,7 @@ class _LprHomePageState extends State<LprHomePage> {
   void dispose() {
     _interpreter?.close();
     _textRecognizer.close();
+    _gateApi.close();
     super.dispose();
   }
 
@@ -386,15 +617,40 @@ class _LprHomePageState extends State<LprHomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'IndoLPR Vision',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'PENGENALAN PLAT NOMOR',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Deteksi wajah',
+                        onPressed: () async {
+                          final result = await Navigator.of(context).push<FaceDetectionResult>(
+                            MaterialPageRoute(
+                              builder: (_) => const FaceCapturePage(),
+                            ),
+                          );
+                          if (result != null && mounted) {
+                            setState(() => _faceResult = result);
+                          }
+                        },
+                        icon: const Icon(Icons.face_retouching_natural),
+                      ),
+                      IconButton(
+                        tooltip: 'Keluar',
+                        onPressed: widget.onLogout,
+                        icon: const Icon(Icons.logout_rounded),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Deteksi kendaraan dan nomor plat',
+                    'Universitas Negeri Medan',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -552,6 +808,21 @@ class _LprHomePageState extends State<LprHomePage> {
                                   ),
                                 ),
                               ),
+                              Tooltip(
+                                message: 'Periksa gerbang',
+                                child: IconButton(
+                                  onPressed: _isCheckingGate
+                                      ? null
+                                      : () => _checkPlate(plateStr),
+                                  icon: const Icon(Icons.verified_outlined),
+                                  iconSize: 18,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 36,
+                                    height: 36,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                           Text(
@@ -567,6 +838,86 @@ class _LprHomePageState extends State<LprHomePage> {
                       ),
                     );
                   },
+                ),
+              ),
+
+            if (_isCheckingGate)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                child: LinearProgressIndicator(),
+              ),
+            if (_gateError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Text(
+                  _gateError!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.error,
+                  ),
+                ),
+              ),
+            if (_faceResult != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Text(
+                  '${_faceResult!.isReady ? 'Wajah layak' : 'Wajah belum layak'}: ${_faceResult!.message}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: _faceResult!.isReady
+                        ? colorScheme.primary
+                        : colorScheme.error,
+                  ),
+                ),
+              ),
+            if (_gateResult != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _gateResultLabel(_gateResult!.overallStatus),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _gateResult!.decisionReason,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_gateDecision == null)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _recordGateDecision('refer'),
+                              icon: const Icon(Icons.manage_search_rounded),
+                              label: const Text('Tinjau'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: _faceResult?.isReady == true
+                                  ? () => _recordGateDecision('allow')
+                                  : null,
+                              icon: const Icon(Icons.check_circle_outline),
+                              label: const Text('Izinkan'),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        'Keputusan tersimpan: ${_gateDecision!.decision == 'allow' ? 'Izinkan' : 'Tinjau'} · ${_gateDecision!.reason}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.primary,
+                        ),
+                      ),
+                  ],
                 ),
               ),
 
