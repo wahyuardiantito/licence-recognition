@@ -63,7 +63,7 @@ ThemeData _buildAppTheme(Brightness brightness) {
         borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
       ),
     ),
-    cardTheme: CardThemeData(
+    cardTheme: CardTheme(
       elevation: 0,
       color: isDark ? const Color(0xFF1B2421) : Colors.white,
       shape: RoundedRectangleBorder(
