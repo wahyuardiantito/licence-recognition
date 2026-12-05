@@ -4,6 +4,24 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+class PilotAccount {
+  const PilotAccount({
+    required this.id,
+    required this.username,
+    required this.password,
+    required this.displayName,
+    required this.role,
+    required this.status,
+  });
+
+  final String id;
+  final String username;
+  final String password;
+  final String displayName;
+  final String role;
+  final String status;
+}
+
 class PilotPerson {
   const PilotPerson({required this.id, required this.reference, required this.name, required this.status});
 
@@ -14,11 +32,18 @@ class PilotPerson {
 }
 
 class PilotVehicle {
-  const PilotVehicle({required this.id, required this.plate, required this.vehicleType, required this.status});
+  const PilotVehicle({
+    required this.id,
+    required this.plate,
+    required this.vehicleType,
+    required this.ownerName,
+    required this.status,
+  });
 
   final String id;
   final String plate;
   final String vehicleType;
+  final String ownerName;
   final String status;
 }
 
@@ -41,6 +66,8 @@ class PilotGateCheck {
     required this.reason,
     required this.decision,
     required this.createdAt,
+    this.operatorUsername = 'petugas',
+    this.operatorName = 'Petugas',
   });
 
   final String id;
@@ -51,6 +78,8 @@ class PilotGateCheck {
   final String reason;
   final String decision;
   final String createdAt;
+  final String operatorUsername;
+  final String operatorName;
 }
 
 class PilotDatabase {
@@ -65,14 +94,25 @@ class PilotDatabase {
     final path = p.join(directory.path, 'campus_gate_pilot.db');
     _database = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _createSchema,
+      onUpgrade: _upgradeSchema,
     );
     await seedDemo();
     return _database!;
   }
 
   Future<void> _createSchema(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE pilot_account (
+        id TEXT PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL,
+        password TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        status TEXT NOT NULL
+      )
+    ''');
     await db.execute('''
       CREATE TABLE pilot_person (
         id TEXT PRIMARY KEY,
@@ -86,6 +126,7 @@ class PilotDatabase {
         id TEXT PRIMARY KEY,
         plate TEXT UNIQUE NOT NULL,
         vehicle_type TEXT NOT NULL,
+        owner_name TEXT NOT NULL,
         status TEXT NOT NULL
       )
     ''');
@@ -108,13 +149,57 @@ class PilotDatabase {
         result TEXT NOT NULL,
         reason TEXT NOT NULL,
         decision TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        operator_username TEXT NOT NULL DEFAULT 'petugas',
+        operator_name TEXT NOT NULL DEFAULT 'Petugas'
       )
     ''');
   }
 
+  Future<void> _upgradeSchema(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS pilot_account (
+          id TEXT PRIMARY KEY,
+          username TEXT UNIQUE NOT NULL,
+          password TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          role TEXT NOT NULL,
+          status TEXT NOT NULL
+        )
+      ''');
+      await db.execute('ALTER TABLE pilot_vehicle ADD COLUMN owner_name TEXT NOT NULL DEFAULT \'Pengguna Demo\'');
+      await db.execute("ALTER TABLE pilot_gate_check ADD COLUMN operator_username TEXT NOT NULL DEFAULT 'petugas'");
+      await db.execute("ALTER TABLE pilot_gate_check ADD COLUMN operator_name TEXT NOT NULL DEFAULT 'Petugas'");
+    }
+  }
+
   Future<void> seedDemo() async {
     final db = await database;
+    await db.insert(
+      'pilot_account',
+      {
+        'id': 'pilot-admin',
+        'username': 'admin',
+        'password': 'password123',
+        'display_name': 'Administrator Pilot',
+        'role': 'admin',
+        'status': 'active',
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    await db.insert(
+      'pilot_account',
+      {
+        'id': 'pilot-officer',
+        'username': 'petugas',
+        'password': 'password123',
+        'display_name': 'Petugas Pilot',
+        'role': 'officer',
+        'status': 'active',
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
     await db.insert(
       'pilot_person',
       {
@@ -131,6 +216,7 @@ class PilotDatabase {
         'id': 'pilot-vehicle-1',
         'plate': 'B 1234 XYZ',
         'vehicle_type': 'Mobil',
+        'owner_name': 'Pengguna Demo',
         'status': 'active',
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -145,6 +231,76 @@ class PilotDatabase {
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+  }
+
+  Future<PilotAccount?> authenticateAccount(String username, String password) async {
+    final db = await database;
+    final rows = await db.query(
+      'pilot_account',
+      where: 'username = ? AND password = ? AND status = ?',
+      whereArgs: [username, password, 'active'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return PilotAccount(
+      id: row['id'] as String,
+      username: row['username'] as String,
+      password: row['password'] as String,
+      displayName: row['display_name'] as String,
+      role: row['role'] as String,
+      status: row['status'] as String,
+    );
+  }
+
+  Future<List<PilotAccount>> getAccounts() async {
+    final db = await database;
+    final rows = await db.query(
+      'pilot_account',
+      where: 'role = ?',
+      whereArgs: ['officer'],
+      orderBy: 'username',
+    );
+    return rows.map((row) => PilotAccount(
+      id: row['id'] as String,
+      username: row['username'] as String,
+      password: row['password'] as String,
+      displayName: row['display_name'] as String,
+      role: row['role'] as String,
+      status: row['status'] as String,
+    )).toList();
+  }
+
+  Future<void> addAccount(String id, String username, String password, String displayName) async {
+    final db = await database;
+    await db.insert('pilot_account', {
+      'id': id,
+      'username': username,
+      'password': password,
+      'display_name': displayName,
+      'role': 'officer',
+      'status': 'active',
+    });
+  }
+
+  Future<void> updateAccount(String id, String username, String password, String displayName, String status) async {
+    final db = await database;
+    await db.update(
+      'pilot_account',
+      {'username': username, 'password': password, 'display_name': displayName, 'status': status},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> setAccountStatus(String id, String status) async {
+    final db = await database;
+    await db.update('pilot_account', {'status': status}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> deleteAccount(String id) async {
+    final db = await database;
+    await db.delete('pilot_account', where: 'id = ? AND role = ?', whereArgs: [id, 'officer']);
   }
 
   Future<List<PilotPerson>> getPersons() async {
@@ -185,18 +341,30 @@ class PilotDatabase {
       id: row['id'] as String,
       plate: row['plate'] as String,
       vehicleType: row['vehicle_type'] as String,
+      ownerName: row['owner_name'] as String,
       status: row['status'] as String,
     )).toList();
   }
 
-  Future<void> addVehicle(String id, String plate, String vehicleType) async {
+  Future<void> addVehicle(String id, String plate, String vehicleType, [String ownerName = 'Pengguna Demo']) async {
     final db = await database;
     await db.insert('pilot_vehicle', {
       'id': id,
       'plate': plate,
       'vehicle_type': vehicleType,
+      'owner_name': ownerName,
       'status': 'active',
     });
+  }
+
+  Future<void> updateVehicle(String id, String plate, String vehicleType, String ownerName) async {
+    final db = await database;
+    await db.update(
+      'pilot_vehicle',
+      {'plate': plate, 'vehicle_type': vehicleType, 'owner_name': ownerName},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<void> setVehicleStatus(String id, String status) async {
@@ -206,6 +374,7 @@ class PilotDatabase {
 
   Future<void> deleteVehicle(String id) async {
     final db = await database;
+    await db.delete('pilot_authorization', where: 'vehicle_id = ?', whereArgs: [id]);
     await db.delete('pilot_vehicle', where: 'id = ?', whereArgs: [id]);
   }
 
@@ -250,7 +419,11 @@ class PilotDatabase {
     );
     if (vehicleRows.isEmpty) return 'not_registered';
 
-    final vehicleId = vehicleRows.first['id'] as String;
+    final vehicle = vehicleRows.first;
+    final ownerName = (vehicle['owner_name'] as String?)?.trim() ?? '';
+    if (ownerName.isNotEmpty) return 'registered';
+
+    final vehicleId = vehicle['id'] as String;
     final authorizationRows = await db.query(
       'pilot_authorization',
       where: 'vehicle_id = ? AND status = ?',
@@ -271,6 +444,8 @@ class PilotDatabase {
       'reason': check.reason,
       'decision': check.decision,
       'created_at': check.createdAt,
+      'operator_username': check.operatorUsername,
+      'operator_name': check.operatorName,
     });
   }
 
@@ -286,6 +461,8 @@ class PilotDatabase {
       reason: row['reason'] as String,
       decision: row['decision'] as String,
       createdAt: row['created_at'] as String,
+      operatorUsername: row['operator_username'] as String,
+      operatorName: row['operator_name'] as String,
     )).toList();
   }
 

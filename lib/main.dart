@@ -17,7 +17,9 @@ import 'gate_models.dart';
 import 'login_page.dart';
 import 'app_brand.dart';
 import 'app_splash_page.dart';
+import 'pilot_admin_page.dart';
 import 'pilot_database.dart';
+import 'pilot_login_page.dart';
 import 'pilot_page.dart';
 import 'plate_text_parser.dart';
 
@@ -88,6 +90,7 @@ class _LprAppState extends State<LprApp> {
   String? _role;
   bool _isCheckingSession = true;
   bool _isPilotMode = false;
+  PilotAccount? _pilotAccount;
   bool _showSplash = true;
 
   @override
@@ -152,6 +155,14 @@ class _LprAppState extends State<LprApp> {
       _token = null;
       _role = null;
       _isPilotMode = false;
+      _pilotAccount = null;
+    });
+  }
+
+  void _exitPilotSession() {
+    setState(() {
+      _pilotAccount = null;
+      _isPilotMode = true;
     });
   }
 
@@ -176,11 +187,27 @@ class _LprAppState extends State<LprApp> {
           : _isCheckingSession
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _isPilotMode
-              ? LprHomePage(
-                  token: '',
-                  onLogout: _logout,
-                  isPilotMode: true,
-                )
+              ? _pilotAccount == null
+                  ? PilotLoginPage(
+                      onAuthenticated: (account) {
+                        setState(() {
+                          _pilotAccount = account;
+                        });
+                      },
+                      onExit: _logout,
+                    )
+                  : _pilotAccount!.role == 'admin'
+                      ? PilotAdminPage(
+                          account: _pilotAccount!,
+                          onLogout: _exitPilotSession,
+                        )
+                      : LprHomePage(
+                          token: '',
+                          onLogout: _exitPilotSession,
+                          isPilotMode: true,
+                          pilotOperatorUsername: _pilotAccount!.username,
+                          pilotOperatorName: _pilotAccount!.displayName,
+                        )
               : _token == null
                   ? LoginPage(
                       onAuthenticated: _authenticate,
@@ -220,11 +247,15 @@ class LprHomePage extends StatefulWidget {
     required this.token,
     required this.onLogout,
     this.isPilotMode = false,
+    this.pilotOperatorUsername = 'petugas',
+    this.pilotOperatorName = 'Petugas',
   });
 
   final String token;
   final VoidCallback onLogout;
   final bool isPilotMode;
+  final String pilotOperatorUsername;
+  final String pilotOperatorName;
 
   @override
   State<LprHomePage> createState() => _LprHomePageState();
@@ -629,6 +660,8 @@ class _LprHomePageState extends State<LprHomePage> {
           reason: reason,
           decision: decision,
           createdAt: DateTime.now().toIso8601String(),
+          operatorUsername: widget.pilotOperatorUsername,
+          operatorName: widget.pilotOperatorName,
         ));
         if (!mounted) return;
         setState(() {
@@ -744,18 +777,6 @@ class _LprHomePageState extends State<LprHomePage> {
                           ],
                         ),
                       ),
-                      if (widget.isPilotMode)
-                        IconButton(
-                          tooltip: 'Administrasi dan log lokal',
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => PilotPage(onExit: widget.onLogout),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.admin_panel_settings_outlined),
-                        ),
                       IconButton(
                         tooltip: 'Deteksi wajah',
                         onPressed: () async {
