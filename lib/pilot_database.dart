@@ -36,6 +36,7 @@ class PilotVehicle {
     required this.id,
     required this.plate,
     required this.vehicleType,
+    required this.vehicleModel,
     required this.ownerName,
     required this.status,
   });
@@ -43,6 +44,7 @@ class PilotVehicle {
   final String id;
   final String plate;
   final String vehicleType;
+  final String vehicleModel;
   final String ownerName;
   final String status;
 }
@@ -94,7 +96,7 @@ class PilotDatabase {
     final path = p.join(directory.path, 'campus_gate_pilot.db');
     _database = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
     );
@@ -126,6 +128,7 @@ class PilotDatabase {
         id TEXT PRIMARY KEY,
         plate TEXT UNIQUE NOT NULL,
         vehicle_type TEXT NOT NULL,
+        vehicle_model TEXT NOT NULL DEFAULT '',
         owner_name TEXT NOT NULL,
         status TEXT NOT NULL
       )
@@ -172,6 +175,22 @@ class PilotDatabase {
       await db.execute("ALTER TABLE pilot_gate_check ADD COLUMN operator_username TEXT NOT NULL DEFAULT 'petugas'");
       await db.execute("ALTER TABLE pilot_gate_check ADD COLUMN operator_name TEXT NOT NULL DEFAULT 'Petugas'");
     }
+    if (oldVersion < 3) {
+      await db.execute(
+        "ALTER TABLE pilot_vehicle ADD COLUMN vehicle_model TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute('''
+        UPDATE pilot_vehicle
+        SET vehicle_model = CASE
+              WHEN LOWER(TRIM(vehicle_type)) IN ('motor', 'mobil') THEN ''
+              ELSE vehicle_type
+            END,
+            vehicle_type = CASE
+              WHEN LOWER(TRIM(vehicle_type)) = 'motor' THEN 'Motor'
+              ELSE 'Mobil'
+            END
+      ''');
+    }
   }
 
   Future<void> seedDemo() async {
@@ -216,6 +235,7 @@ class PilotDatabase {
         'id': 'pilot-vehicle-1',
         'plate': 'B 1234 XYZ',
         'vehicle_type': 'Mobil',
+        'vehicle_model': '',
         'owner_name': 'Pengguna Demo',
         'status': 'active',
       },
@@ -341,30 +361,65 @@ class PilotDatabase {
       id: row['id'] as String,
       plate: row['plate'] as String,
       vehicleType: row['vehicle_type'] as String,
+      vehicleModel: row['vehicle_model'] as String,
       ownerName: row['owner_name'] as String,
       status: row['status'] as String,
     )).toList();
   }
 
-  Future<void> addVehicle(String id, String plate, String vehicleType, [String ownerName = 'Pengguna Demo']) async {
+  Future<void> addVehicle(
+    String id,
+    String plate,
+    String vehicleType,
+    [
+    String ownerName = 'Pengguna Demo',
+    String vehicleModel = '',
+  ]) async {
     final db = await database;
+    final normalizedType = _normalizeVehicleType(vehicleType);
+    final normalizedModel = vehicleModel.trim().isNotEmpty
+        ? vehicleModel.trim()
+        : _isVehicleType(vehicleType)
+            ? ''
+            : vehicleType.trim();
     await db.insert('pilot_vehicle', {
       'id': id,
       'plate': plate,
-      'vehicle_type': vehicleType,
+      'vehicle_type': normalizedType,
+      'vehicle_model': normalizedModel,
       'owner_name': ownerName,
       'status': 'active',
     });
   }
 
-  Future<void> updateVehicle(String id, String plate, String vehicleType, String ownerName) async {
+  Future<void> updateVehicle(
+    String id,
+    String plate,
+    String vehicleType,
+    String ownerName,
+    String vehicleModel,
+  ) async {
     final db = await database;
     await db.update(
       'pilot_vehicle',
-      {'plate': plate, 'vehicle_type': vehicleType, 'owner_name': ownerName},
+      {
+        'plate': plate,
+        'vehicle_type': _normalizeVehicleType(vehicleType),
+        'vehicle_model': vehicleModel.trim(),
+        'owner_name': ownerName,
+      },
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  bool _isVehicleType(String value) {
+    final normalized = value.trim().toLowerCase();
+    return normalized == 'motor' || normalized == 'mobil';
+  }
+
+  String _normalizeVehicleType(String value) {
+    return value.trim().toLowerCase() == 'motor' ? 'Motor' : 'Mobil';
   }
 
   Future<void> setVehicleStatus(String id, String status) async {

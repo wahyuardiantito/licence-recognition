@@ -128,52 +128,83 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
 
   Future<void> _editVehicle({PilotVehicle? vehicle}) async {
     final plate = TextEditingController(text: vehicle?.plate ?? '');
-    final type = TextEditingController(text: vehicle?.vehicleType ?? 'Mobil');
+    final model = TextEditingController(text: vehicle?.vehicleModel ?? '');
     final owner = TextEditingController(text: vehicle?.ownerName ?? '');
+    var selectedType = vehicle?.vehicleType == 'Motor' ? 'Motor' : 'Mobil';
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(vehicle == null ? 'Tambah Kendaraan' : 'Edit Kendaraan'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: plate,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Nomor plat'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: type,
-                decoration: const InputDecoration(labelText: 'Jenis kendaraan'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: owner,
-                decoration: const InputDecoration(labelText: 'Nama pemilik'),
-              ),
-            ],
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(vehicle == null ? 'Tambah Kendaraan' : 'Edit Kendaraan'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: plate,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Nomor plat'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: selectedType,
+                  decoration: const InputDecoration(
+                    labelText: 'Jenis kendaraan',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Motor', child: Text('Motor')),
+                    DropdownMenuItem(value: 'Mobil', child: Text('Mobil')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedType = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: model,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Tipe/model kendaraan',
+                    hintText: 'Contoh: Vario, Beat, Avanza',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: owner,
+                  decoration: const InputDecoration(labelText: 'Nama pemilik'),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Simpan'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true) {
+      plate.dispose();
+      model.dispose();
+      owner.dispose();
+      return;
+    }
     final safePlate = plate.text.trim().toUpperCase();
-    final safeType = type.text.trim();
+    final safeModel = model.text.trim();
     final safeOwner = owner.text.trim();
+    plate.dispose();
+    model.dispose();
+    owner.dispose();
     if (safePlate.isEmpty || safeOwner.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -187,15 +218,17 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
         await _db.addVehicle(
           const Uuid().v4(),
           safePlate,
-          safeType.isEmpty ? 'Mobil' : safeType,
+          selectedType,
           safeOwner,
+          safeModel,
         );
       } else {
         await _db.updateVehicle(
           vehicle.id,
           safePlate,
-          safeType.isEmpty ? 'Mobil' : safeType,
+          selectedType,
           safeOwner,
+          safeModel,
         );
       }
       await _reload();
@@ -388,7 +421,7 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
             ),
             title: Text(vehicle.plate),
             subtitle: Text(
-              '${vehicle.ownerName}\n${vehicle.vehicleType} · ${active ? 'Aktif' : 'Nonaktif'}',
+              '${vehicle.ownerName}\n${vehicle.vehicleType}${vehicle.vehicleModel.isEmpty ? '' : ' · ${vehicle.vehicleModel}'} · ${active ? 'Aktif' : 'Nonaktif'}',
             ),
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
