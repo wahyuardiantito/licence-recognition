@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'face_detection_service.dart';
+import 'package:platrecognition/features/face/face_detection_service.dart';
 
 class FaceCapturePage extends StatefulWidget {
   const FaceCapturePage({super.key, this.enableFaceNet = false});

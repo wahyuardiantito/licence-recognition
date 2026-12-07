@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_brand.dart';
+import 'package:platrecognition/app/app_brand.dart';
 
 class AppSplashPage extends StatefulWidget {
   const AppSplashPage({super.key, required this.onFinished});

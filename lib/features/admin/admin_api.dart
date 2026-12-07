@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'app_config.dart';
-import 'admin_models.dart';
-import 'gate_api.dart';
+import 'package:platrecognition/app/app_config.dart';
+import 'package:platrecognition/features/admin/admin_models.dart';
+import 'package:platrecognition/features/gate/gate_api.dart';
 
 class AdminApi {
   AdminApi({http.Client? client}) : _client = client ?? http.Client();

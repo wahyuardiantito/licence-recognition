@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:platrecognition/plate_text_parser.dart';
+import 'package:platrecognition/features/plate/plate_text_parser.dart';
 
 void main() {
   group('extractPlateNumber', () {

@@ -134,16 +134,17 @@ assets/
   models/                  Model TFLite dan label
   Lambang_Universitas...   Logo aplikasi
 lib/
-  main.dart                Alur utama deteksi dan pemeriksaan gerbang
-  face_detection_service.dart
-  face_capture_page.dart   Pengambilan dan analisis wajah
-  pilot_database.dart      Database serta akun demo pilot
-  pilot_face_template_store.dart
-  gate_api.dart            Komunikasi dengan backend normal
-  admin_page.dart          Administrasi registrasi normal
-  pilot_admin_page.dart    Administrasi mode pilot
+  main.dart                  Entry point dan penghubung alur aplikasi
+  app/                       Branding, konfigurasi, dan splash
+  features/
+    admin/                   Administrasi registrasi normal
+    auth/                    Login normal dan penyimpanan sesi
+    face/                    Pengambilan, deteksi, dan embedding wajah
+    gate/                    API dan model pemeriksaan gerbang
+    pilot/                   Administrasi, SQLite, dan template pilot
+    plate/                   Parsing teks plat
 test/
-  plate_text_parser_test.dart
+  plate_text_parser_test.dart Tes parser plat
 android_config/            Manifest dan konfigurasi Android untuk workflow
 .github/workflows/         Build APK otomatis
 ```

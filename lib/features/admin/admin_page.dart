@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'admin_api.dart';
-import 'admin_models.dart';
-import 'gate_api.dart';
+import 'package:platrecognition/features/admin/admin_api.dart';
+import 'package:platrecognition/features/admin/admin_models.dart';
+import 'package:platrecognition/features/gate/gate_api.dart';
 
 class AdminPage extends StatefulWidget {
   const AdminPage({

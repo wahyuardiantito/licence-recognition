@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'app_brand.dart';
-import 'pilot_database.dart';
+import 'package:platrecognition/app/app_brand.dart';
+import 'package:platrecognition/features/pilot/pilot_database.dart';
 
 class PilotLoginPage extends StatefulWidget {
   const PilotLoginPage({

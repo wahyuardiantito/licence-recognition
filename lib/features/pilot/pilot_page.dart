@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
-import 'face_capture_page.dart';
-import 'face_detection_service.dart';
-import 'pilot_database.dart';
+import 'package:platrecognition/features/face/face_capture_page.dart';
+import 'package:platrecognition/features/face/face_detection_service.dart';
+import 'package:platrecognition/features/pilot/pilot_database.dart';
 
 class PilotPage extends StatefulWidget {
   const PilotPage({super.key, required this.onExit});

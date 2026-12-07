@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'app_brand.dart';
-import 'auth_storage.dart';
-import 'gate_api.dart';
+import 'package:platrecognition/app/app_brand.dart';
+import 'package:platrecognition/features/auth/auth_storage.dart';
+import 'package:platrecognition/features/gate/gate_api.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({

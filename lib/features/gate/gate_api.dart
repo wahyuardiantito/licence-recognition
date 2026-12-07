@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
-import 'app_config.dart';
-import 'gate_models.dart';
+import 'package:platrecognition/app/app_config.dart';
+import 'package:platrecognition/features/gate/gate_models.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message);
