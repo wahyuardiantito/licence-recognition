@@ -11,16 +11,16 @@ class PilotFaceTemplateStore {
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
 
-  String _key(String personId) => 'pilot_face_template_$personId';
+  String _key(String recordId) => 'pilot_face_template_$recordId';
 
-  Future<void> save(String personId, List<double> embedding) async {
+  Future<void> save(String recordId, List<double> embedding) async {
     if (embedding.length != embeddingDimension ||
         embedding.any((value) => !value.isFinite)) {
       throw ArgumentError.value(embedding.length, 'embedding', 'Invalid vector');
     }
 
     await _storage.write(
-      key: _key(personId),
+      key: _key(recordId),
       value: jsonEncode({
         'model_id': modelId,
         'model_version': modelVersion,
@@ -30,8 +30,8 @@ class PilotFaceTemplateStore {
     );
   }
 
-  Future<List<double>?> read(String personId) async {
-    final serialized = await _storage.read(key: _key(personId));
+  Future<List<double>?> read(String recordId) async {
+    final serialized = await _storage.read(key: _key(recordId));
     if (serialized == null) return null;
 
     try {
@@ -54,7 +54,26 @@ class PilotFaceTemplateStore {
     }
   }
 
-  Future<void> delete(String personId) => _storage.delete(key: _key(personId));
+  Future<void> delete(String recordId) => _storage.delete(key: _key(recordId));
+
+  Future<void> migrateLegacyOwnerTemplate({
+    required String legacyOwnerId,
+    required List<String> vehicleIds,
+  }) async {
+    if (vehicleIds.isEmpty) return;
+
+    final embedding = await read(legacyOwnerId);
+    if (embedding == null) return;
+
+    for (final vehicleId in vehicleIds) {
+      if (await read(vehicleId) == null) {
+        await save(vehicleId, embedding);
+      }
+    }
+    if (!vehicleIds.contains(legacyOwnerId)) {
+      await delete(legacyOwnerId);
+    }
+  }
 
   static double cosineSimilarity(List<double> left, List<double> right) {
     if (left.length != embeddingDimension || right.length != embeddingDimension) {

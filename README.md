@@ -10,10 +10,11 @@ mode pilot lokal.
 - Pembacaan serta normalisasi teks plat nomor dengan Google ML Kit Text
   Recognition.
 - Login petugas melalui API normal atau database lokal mode pilot.
-- Administrasi data petugas, pemilik, kendaraan, dan otorisasi pada mode pilot.
+- Administrasi petugas serta data kendaraan yang menyimpan identitas pemilik
+  dalam satu record pada mode pilot.
 - Deteksi kualitas wajah dengan Google ML Kit Face Detection.
 - Pembuatan embedding FaceNet dan perbandingan template wajah pemilik pada
-  mode pilot.
+  mode pilot, dengan template dikaitkan langsung ke record kendaraan.
 - Pencatatan keputusan izinkan atau tinjau, termasuk komentar petugas.
 
 ## Alur pemeriksaan
@@ -37,7 +38,17 @@ mode pilot lokal.
 | Mode | Login dan data | Pencocokan wajah |
 | --- | --- | --- |
 | Normal | Login dan pemeriksaan plat dilakukan melalui backend. | Aplikasi saat ini memeriksa kualitas wajah secara lokal. Pencocokan identitas memerlukan dukungan backend yang mengembalikan `face_match_status: match`. |
-| Pilot | Login dan data registrasi disimpan lokal menggunakan SQLite. | FaceNet membandingkan embedding dengan template pemilik yang tersimpan di secure storage perangkat. Ambang awal cosine similarity adalah `0.75`. |
+| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | FaceNet membandingkan embedding dengan template yang dikaitkan ke kendaraan di secure storage perangkat. Ambang awal cosine similarity adalah `0.75`. |
+
+Di administrasi pilot, pemilik tidak lagi dikelola pada tab terpisah. Form
+kendaraan memuat nomor plat, jenis/model kendaraan, referensi dan nama pemilik,
+serta status pemilik. Migrasi dari database pilot versi lama menyalin data
+pemilik yang relasinya jelas. Template wajah lama yang relasinya jelas
+dipindahkan ke setiap record kendaraan terkait dan key lama baru dihapus
+setelah semua salinan berhasil. Relasi lama yang ambigu tidak dipilih otomatis;
+kendaraan tersebut perlu dilengkapi atau ditinjau admin sebelum dianggap
+terdaftar. Mode normal tidak diubah karena model data dan backend-nya berada di
+luar repository ini.
 
 Respons API normal dapat menyertakan `owner_name`, `vehicle_type`, dan
 `vehicle_model` agar detail tersebut ditampilkan. Jika field tidak dikirim,
@@ -56,9 +67,10 @@ Database pilot membuat akun serta data demo saat pertama kali dibuka:
 | Admin pilot | `admin` | `password123` |
 | Petugas pilot | `petugas` | `password123` |
 
-Data demo juga memuat kendaraan plat `B 1234 XYZ` dan pemilik `Pengguna Demo`.
-Untuk mengaktifkan pencocokan otomatis, admin pilot perlu mendaftarkan template
-wajah pemilik melalui halaman administrasi.
+Data demo juga memuat kendaraan plat `B 1234 XYZ` dengan data pemilik
+`Pengguna Demo` pada record kendaraan yang sama. Untuk mengaktifkan pencocokan
+otomatis, admin pilot perlu mendaftarkan template wajah pemilik melalui menu
+kendaraan pada halaman administrasi.
 
 **Akun dan password tersebut hanya untuk demo lokal.** Jangan gunakan password
 demo atau penyimpanan akun pilot saat menerapkan sistem produksi. Database pilot

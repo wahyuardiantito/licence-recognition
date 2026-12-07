@@ -19,7 +19,6 @@ import 'package:platrecognition/features/pilot/pilot_admin_page.dart';
 import 'package:platrecognition/features/pilot/pilot_database.dart';
 import 'package:platrecognition/features/pilot/pilot_face_template_store.dart';
 import 'package:platrecognition/features/pilot/pilot_login_page.dart';
-import 'package:platrecognition/features/pilot/pilot_page.dart';
 import 'package:platrecognition/features/plate/plate_text_parser.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -676,11 +675,8 @@ class _LprHomePageState extends State<LprHomePage> {
       final vehicle = await PilotDatabase.instance.getVehicleByPlate(plate);
       if (vehicle == null) {
         _pilotFaceStatus = 'vehicle_unavailable';
-      } else if (vehicle.ownerPersonId == null) {
-        _pilotFaceStatus = 'owner_unlinked';
       } else {
-        final enrolledEmbedding =
-            await _faceTemplateStore.read(vehicle.ownerPersonId!);
+        final enrolledEmbedding = await _faceTemplateStore.read(vehicle.id);
         if (enrolledEmbedding == null) {
           _pilotFaceStatus = 'template_missing';
         } else {

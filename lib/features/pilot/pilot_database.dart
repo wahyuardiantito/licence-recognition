@@ -22,42 +22,28 @@ class PilotAccount {
   final String status;
 }
 
-class PilotPerson {
-  const PilotPerson({required this.id, required this.reference, required this.name, required this.status});
-
-  final String id;
-  final String reference;
-  final String name;
-  final String status;
-}
-
 class PilotVehicle {
   const PilotVehicle({
     required this.id,
     required this.plate,
     required this.vehicleType,
     required this.vehicleModel,
+    required this.ownerReference,
     required this.ownerName,
+    required this.ownerStatus,
     required this.status,
-    this.ownerPersonId,
+    this.legacyOwnerPersonId,
   });
 
   final String id;
   final String plate;
   final String vehicleType;
   final String vehicleModel;
+  final String ownerReference;
   final String ownerName;
+  final String ownerStatus;
   final String status;
-  final String? ownerPersonId;
-}
-
-class PilotAuthorization {
-  const PilotAuthorization({required this.id, required this.vehicleId, required this.personId, required this.status});
-
-  final String id;
-  final String vehicleId;
-  final String personId;
-  final String status;
+  final String? legacyOwnerPersonId;
 }
 
 class PilotGateCheck {
@@ -102,7 +88,7 @@ class PilotDatabase {
     final path = p.join(directory.path, 'campus_gate_pilot.db');
     _database = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
     );
@@ -135,7 +121,9 @@ class PilotDatabase {
         plate TEXT UNIQUE NOT NULL,
         vehicle_type TEXT NOT NULL,
         vehicle_model TEXT NOT NULL DEFAULT '',
+        owner_reference TEXT NOT NULL DEFAULT '',
         owner_name TEXT NOT NULL,
+        owner_status TEXT NOT NULL DEFAULT 'active',
         owner_person_id TEXT,
         status TEXT NOT NULL
       )
@@ -211,11 +199,102 @@ class PilotDatabase {
       await db.execute('''
         UPDATE pilot_vehicle
         SET owner_person_id = (
-          SELECT pilot_person.id
+          SELECT MIN(pilot_person.id)
           FROM pilot_person
           WHERE pilot_person.name = pilot_vehicle.owner_name
-          LIMIT 1
+          HAVING COUNT(*) = 1
         )
+      ''');
+    }
+    if (oldVersion < 5) {
+      await db.execute(
+        "ALTER TABLE pilot_vehicle ADD COLUMN owner_reference TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute(
+        "ALTER TABLE pilot_vehicle ADD COLUMN owner_status TEXT NOT NULL DEFAULT 'active'",
+      );
+      await db.execute('''
+        UPDATE pilot_vehicle
+        SET owner_person_id = (
+          SELECT pilot_authorization.person_id
+          FROM pilot_authorization
+          JOIN pilot_person
+            ON pilot_person.id = pilot_authorization.person_id
+           AND pilot_person.status = 'active'
+          WHERE pilot_authorization.vehicle_id = pilot_vehicle.id
+            AND pilot_authorization.status = 'active'
+          GROUP BY pilot_authorization.person_id
+          HAVING COUNT(*) > 0
+        ),
+        owner_reference = (
+          SELECT pilot_person.reference
+          FROM pilot_authorization
+          JOIN pilot_person
+            ON pilot_person.id = pilot_authorization.person_id
+           AND pilot_person.status = 'active'
+          WHERE pilot_authorization.vehicle_id = pilot_vehicle.id
+            AND pilot_authorization.status = 'active'
+          GROUP BY pilot_authorization.person_id
+          HAVING COUNT(*) > 0
+        ),
+        owner_name = (
+          SELECT pilot_person.name
+          FROM pilot_authorization
+          JOIN pilot_person
+            ON pilot_person.id = pilot_authorization.person_id
+           AND pilot_person.status = 'active'
+          WHERE pilot_authorization.vehicle_id = pilot_vehicle.id
+            AND pilot_authorization.status = 'active'
+          GROUP BY pilot_authorization.person_id
+          HAVING COUNT(*) > 0
+        ),
+        owner_status = (
+          SELECT pilot_person.status
+          FROM pilot_authorization
+          JOIN pilot_person
+            ON pilot_person.id = pilot_authorization.person_id
+           AND pilot_person.status = 'active'
+          WHERE pilot_authorization.vehicle_id = pilot_vehicle.id
+            AND pilot_authorization.status = 'active'
+          GROUP BY pilot_authorization.person_id
+          HAVING COUNT(*) > 0
+        )
+        WHERE owner_person_id IS NULL
+          AND (
+            SELECT COUNT(DISTINCT pilot_authorization.person_id)
+            FROM pilot_authorization
+            JOIN pilot_person
+              ON pilot_person.id = pilot_authorization.person_id
+             AND pilot_person.status = 'active'
+            WHERE pilot_authorization.vehicle_id = pilot_vehicle.id
+              AND pilot_authorization.status = 'active'
+          ) = 1
+      ''');
+      await db.execute('''
+        UPDATE pilot_vehicle
+        SET owner_reference = (
+              SELECT pilot_person.reference FROM pilot_person
+              WHERE pilot_person.id = pilot_vehicle.owner_person_id
+            ),
+            owner_name = (
+              SELECT pilot_person.name FROM pilot_person
+              WHERE pilot_person.id = pilot_vehicle.owner_person_id
+            ),
+            owner_status = (
+              SELECT pilot_person.status FROM pilot_person
+              WHERE pilot_person.id = pilot_vehicle.owner_person_id
+            )
+        WHERE owner_person_id IS NOT NULL
+          AND owner_reference = ''
+          AND (
+            SELECT COUNT(*) FROM pilot_person
+            WHERE pilot_person.name = pilot_vehicle.owner_name
+          ) = 1
+          AND EXISTS (
+            SELECT 1 FROM pilot_person
+            WHERE pilot_person.id = pilot_vehicle.owner_person_id
+              AND pilot_person.name = pilot_vehicle.owner_name
+          )
       ''');
     }
   }
@@ -247,34 +326,15 @@ class PilotDatabase {
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
     await db.insert(
-      'pilot_person',
-      {
-        'id': 'pilot-person-1',
-        'reference': 'DEMO-0001',
-        'name': 'Pengguna Demo',
-        'status': 'active',
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
-    await db.insert(
       'pilot_vehicle',
       {
         'id': 'pilot-vehicle-1',
         'plate': 'B 1234 XYZ',
         'vehicle_type': 'Mobil',
         'vehicle_model': '',
+        'owner_reference': 'DEMO-0001',
         'owner_name': 'Pengguna Demo',
-        'owner_person_id': 'pilot-person-1',
-        'status': 'active',
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
-    await db.insert(
-      'pilot_authorization',
-      {
-        'id': 'pilot-auth-1',
-        'vehicle_id': 'pilot-vehicle-1',
-        'person_id': 'pilot-person-1',
+        'owner_status': 'active',
         'status': 'active',
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -351,70 +411,16 @@ class PilotDatabase {
     await db.delete('pilot_account', where: 'id = ? AND role = ?', whereArgs: [id, 'officer']);
   }
 
-  Future<List<PilotPerson>> getPersons() async {
+  Future<void> clearLegacyOwnerPersonLinks(List<String> vehicleIds) async {
+    if (vehicleIds.isEmpty) return;
     final db = await database;
-    final rows = await db.query('pilot_person', orderBy: 'name');
-    return rows.map((row) => PilotPerson(
-      id: row['id'] as String,
-      reference: row['reference'] as String,
-      name: row['name'] as String,
-      status: row['status'] as String,
-    )).toList();
-  }
-
-  Future<void> addPerson(String id, String reference, String name) async {
-    final db = await database;
-    await db.insert('pilot_person', {
-      'id': id,
-      'reference': reference,
-      'name': name,
-      'status': 'active',
-    });
-  }
-
-  Future<void> setPersonStatus(String id, String status) async {
-    final db = await database;
-    await db.update('pilot_person', {'status': status}, where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<void> updatePerson(
-    String id,
-    String reference,
-    String name,
-  ) async {
-    final db = await database;
-    await db.transaction((txn) async {
-      await txn.update(
-        'pilot_person',
-        {'reference': reference, 'name': name},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
-      await txn.update(
-        'pilot_vehicle',
-        {'owner_name': name},
-        where: 'owner_person_id = ?',
-        whereArgs: [id],
-      );
-    });
-  }
-
-  Future<void> deletePerson(String id) async {
-    final db = await database;
-    await db.transaction((txn) async {
-      await txn.update(
-        'pilot_vehicle',
-        {'owner_person_id': null},
-        where: 'owner_person_id = ?',
-        whereArgs: [id],
-      );
-      await txn.delete(
-        'pilot_authorization',
-        where: 'person_id = ?',
-        whereArgs: [id],
-      );
-      await txn.delete('pilot_person', where: 'id = ?', whereArgs: [id]);
-    });
+    final placeholders = List.filled(vehicleIds.length, '?').join(', ');
+    await db.update(
+      'pilot_vehicle',
+      {'owner_person_id': null},
+      where: 'id IN ($placeholders) AND owner_person_id IS NOT NULL',
+      whereArgs: vehicleIds,
+    );
   }
 
   Future<List<PilotVehicle>> getVehicles() async {
@@ -425,21 +431,23 @@ class PilotDatabase {
       plate: row['plate'] as String,
       vehicleType: row['vehicle_type'] as String,
       vehicleModel: row['vehicle_model'] as String,
+      ownerReference: row['owner_reference'] as String,
       ownerName: row['owner_name'] as String,
+      ownerStatus: row['owner_status'] as String,
       status: row['status'] as String,
-      ownerPersonId: row['owner_person_id'] as String?,
+      legacyOwnerPersonId: row['owner_person_id'] as String?,
     )).toList();
   }
 
   Future<void> addVehicle(
     String id,
     String plate,
-    String vehicleType,
-    [
-    String ownerName = 'Pengguna Demo',
-    String vehicleModel = '',
-    String? ownerPersonId,
-  ]) async {
+    String vehicleType, {
+    required String ownerReference,
+    required String ownerName,
+    required String vehicleModel,
+    required String ownerStatus,
+  }) async {
     final db = await database;
     final normalizedType = _normalizeVehicleType(vehicleType);
     final normalizedModel = vehicleModel.trim().isNotEmpty
@@ -452,8 +460,10 @@ class PilotDatabase {
       'plate': plate,
       'vehicle_type': normalizedType,
       'vehicle_model': normalizedModel,
+      'owner_reference': ownerReference,
       'owner_name': ownerName,
-      'owner_person_id': ownerPersonId,
+      'owner_status': ownerStatus,
+      'owner_person_id': null,
       'status': 'active',
     });
   }
@@ -461,12 +471,12 @@ class PilotDatabase {
   Future<void> updateVehicle(
     String id,
     String plate,
-    String vehicleType,
-    String ownerName,
-    String vehicleModel,
-    [
-    String? ownerPersonId,
-  ]) async {
+    String vehicleType, {
+    required String ownerReference,
+    required String ownerName,
+    required String vehicleModel,
+    required String ownerStatus,
+  }) async {
     final db = await database;
     await db.update(
       'pilot_vehicle',
@@ -474,8 +484,10 @@ class PilotDatabase {
         'plate': plate,
         'vehicle_type': _normalizeVehicleType(vehicleType),
         'vehicle_model': vehicleModel.trim(),
+        'owner_reference': ownerReference,
         'owner_name': ownerName,
-        'owner_person_id': ownerPersonId,
+        'owner_status': ownerStatus,
+        'owner_person_id': null,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -497,9 +509,11 @@ class PilotDatabase {
       plate: row['plate'] as String,
       vehicleType: row['vehicle_type'] as String,
       vehicleModel: row['vehicle_model'] as String,
+      ownerReference: row['owner_reference'] as String,
       ownerName: row['owner_name'] as String,
+      ownerStatus: row['owner_status'] as String,
       status: row['status'] as String,
-      ownerPersonId: row['owner_person_id'] as String?,
+      legacyOwnerPersonId: row['owner_person_id'] as String?,
     );
   }
 
@@ -523,37 +537,6 @@ class PilotDatabase {
     await db.delete('pilot_vehicle', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<List<PilotAuthorization>> getAuthorizations() async {
-    final db = await database;
-    final rows = await db.query('pilot_authorization', orderBy: 'id');
-    return rows.map((row) => PilotAuthorization(
-      id: row['id'] as String,
-      vehicleId: row['vehicle_id'] as String,
-      personId: row['person_id'] as String,
-      status: row['status'] as String,
-    )).toList();
-  }
-
-  Future<void> addAuthorization(String id, String vehicleId, String personId) async {
-    final db = await database;
-    await db.insert('pilot_authorization', {
-      'id': id,
-      'vehicle_id': vehicleId,
-      'person_id': personId,
-      'status': 'active',
-    });
-  }
-
-  Future<void> setAuthorizationStatus(String id, String status) async {
-    final db = await database;
-    await db.update('pilot_authorization', {'status': status}, where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<void> deleteAuthorization(String id) async {
-    final db = await database;
-    await db.delete('pilot_authorization', where: 'id = ?', whereArgs: [id]);
-  }
-
   Future<String> lookupPlate(String plate) async {
     final db = await database;
     final vehicleRows = await db.query(
@@ -565,25 +548,13 @@ class PilotDatabase {
     if (vehicleRows.isEmpty) return 'not_registered';
 
     final vehicle = vehicleRows.first;
-    final ownerPersonId = vehicle['owner_person_id'] as String?;
-    if (ownerPersonId != null) {
-      final ownerRows = await db.query(
-        'pilot_person',
-        where: 'id = ? AND status = ?',
-        whereArgs: [ownerPersonId, 'active'],
-        limit: 1,
-      );
-      return ownerRows.isEmpty ? 'needs_review' : 'registered';
+    final ownerReference = (vehicle['owner_reference'] as String).trim();
+    final ownerName = (vehicle['owner_name'] as String).trim();
+    final ownerStatus = vehicle['owner_status'] as String;
+    if (ownerReference.isEmpty || ownerName.isEmpty || ownerStatus != 'active') {
+      return 'needs_review';
     }
-
-    final vehicleId = vehicle['id'] as String;
-    final authorizationRows = await db.query(
-      'pilot_authorization',
-      where: 'vehicle_id = ? AND status = ?',
-      whereArgs: [vehicleId, 'active'],
-      limit: 1,
-    );
-    return authorizationRows.isEmpty ? 'needs_review' : 'registered';
+    return 'registered';
   }
 
   Future<void> addGateCheck(PilotGateCheck check) async {

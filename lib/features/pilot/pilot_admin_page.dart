@@ -24,10 +24,9 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
   final _db = PilotDatabase.instance;
   final _faceTemplates = PilotFaceTemplateStore();
   List<PilotAccount> _accounts = [];
-  List<PilotPerson> _persons = [];
   List<PilotVehicle> _vehicles = [];
   List<PilotGateCheck> _checks = [];
-  Set<String> _enrolledFacePersonIds = {};
+  Set<String> _enrolledFaceVehicleIds = {};
   bool _isLoading = true;
 
   @override
@@ -39,103 +38,72 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
   Future<void> _reload() async {
     setState(() => _isLoading = true);
     final accounts = await _db.getAccounts();
-    final persons = await _db.getPersons();
-    final vehicles = await _db.getVehicles();
+    var vehicles = await _db.getVehicles();
     final checks = await _db.getGateChecks();
-    final enrolledFacePersonIds = <String>{};
-    for (final person in persons) {
+    var storageUnavailable = false;
+    final legacyVehiclesByOwner = <String, List<String>>{};
+    for (final vehicle in vehicles) {
+      final legacyOwnerId = vehicle.legacyOwnerPersonId;
+      if (legacyOwnerId != null && vehicle.ownerReference.trim().isNotEmpty) {
+        legacyVehiclesByOwner
+            .putIfAbsent(legacyOwnerId, () => <String>[])
+            .add(vehicle.id);
+      }
+    }
+
+    try {
+      for (final entry in legacyVehiclesByOwner.entries) {
+        await _faceTemplates.migrateLegacyOwnerTemplate(
+          legacyOwnerId: entry.key,
+          vehicleIds: entry.value,
+        );
+      }
+      if (legacyVehiclesByOwner.isNotEmpty) {
+        await _db.clearLegacyOwnerPersonLinks(
+          legacyVehiclesByOwner.values.expand((ids) => ids).toList(),
+        );
+        vehicles = await _db.getVehicles();
+      }
+    } catch (_) {
+      storageUnavailable = true;
+    }
+
+    final enrolledFaceVehicleIds = <String>{};
+    for (final vehicle in vehicles) {
       try {
-        if (await _faceTemplates.read(person.id) != null) {
-          enrolledFacePersonIds.add(person.id);
+        if (await _faceTemplates.read(vehicle.id) != null) {
+          enrolledFaceVehicleIds.add(vehicle.id);
         }
       } catch (_) {
-        // Keep the admin lists usable if device secure storage is unavailable.
+        storageUnavailable = true;
       }
     }
     if (!mounted) return;
     setState(() {
       _accounts = accounts;
-      _persons = persons;
       _vehicles = vehicles;
       _checks = checks;
-      _enrolledFacePersonIds = enrolledFacePersonIds;
+      _enrolledFaceVehicleIds = enrolledFaceVehicleIds;
       _isLoading = false;
     });
-  }
-
-  Future<void> _editPerson({PilotPerson? person}) async {
-    final reference = TextEditingController(text: person?.reference ?? '');
-    final name = TextEditingController(text: person?.name ?? '');
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(person == null ? 'Tambah Pemilik' : 'Edit Pemilik'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: reference,
-              decoration: const InputDecoration(labelText: 'Referensi'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Nama pemilik'),
-            ),
-          ],
+    if (storageUnavailable && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Migrasi atau pembacaan template wajah belum berhasil. Periksa template sebelum pemeriksaan.',
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) {
-      reference.dispose();
-      name.dispose();
-      return;
-    }
-
-    final safeReference = reference.text.trim();
-    final safeName = name.text.trim();
-    reference.dispose();
-    name.dispose();
-    if (safeReference.isEmpty || safeName.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Referensi dan nama wajib diisi')),
-      );
-      return;
-    }
-
-    try {
-      if (person == null) {
-        await _db.addPerson(const Uuid().v4(), safeReference, safeName);
-      } else {
-        await _db.updatePerson(person.id, safeReference, safeName);
-      }
-      await _reload();
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Referensi sudah digunakan atau data tidak valid')),
       );
     }
   }
 
-  Future<void> _enrollPersonFace(PilotPerson person) async {
+  Future<void> _enrollVehicleFace(PilotVehicle vehicle) async {
     final consented = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Daftarkan wajah pemilik'),
+        title: const Text('Daftarkan wajah pemilik kendaraan'),
         content: Text(
-          'Pastikan ${person.name} memahami dan menyetujui pendaftaran template wajah untuk pilot. Foto diproses di perangkat; embedding disimpan di secure storage lokal. Skor tidak menentukan akses otomatis.',
+          'Pastikan ${vehicle.ownerName} memahami dan menyetujui pendaftaran template wajah untuk pilot. Foto diproses di perangkat; embedding disimpan bersama data kendaraan di secure storage lokal.',
         ),
         actions: [
           TextButton(
@@ -165,11 +133,13 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
     }
 
     try {
-      await _faceTemplates.save(person.id, result!.embedding!);
+      await _faceTemplates.save(vehicle.id, result!.embedding!);
       await _reload();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Template wajah tersimpan untuk ${person.name}')),
+        SnackBar(
+          content: Text('Template wajah tersimpan untuk ${vehicle.ownerName}'),
+        ),
       );
     } catch (_) {
       if (!mounted) return;
@@ -264,11 +234,12 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
   Future<void> _editVehicle({PilotVehicle? vehicle}) async {
     final plate = TextEditingController(text: vehicle?.plate ?? '');
     final model = TextEditingController(text: vehicle?.vehicleModel ?? '');
+    final ownerReference = TextEditingController(
+      text: vehicle?.ownerReference ?? '',
+    );
+    final ownerName = TextEditingController(text: vehicle?.ownerName ?? '');
     var selectedType = vehicle?.vehicleType == 'Motor' ? 'Motor' : 'Mobil';
-    String? selectedOwnerId = vehicle?.ownerPersonId;
-    if (selectedOwnerId == null && _persons.isNotEmpty) {
-      selectedOwnerId = _persons.first.id;
-    }
+    var ownerStatus = vehicle?.ownerStatus ?? 'active';
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -310,17 +281,38 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  controller: ownerReference,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor identitas/referensi pemilik',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ownerName,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Nama pemilik'),
+                ),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: selectedOwnerId,
-                  decoration: const InputDecoration(labelText: 'Pemilik'),
-                  items: _persons
-                      .map((person) => DropdownMenuItem(
-                            value: person.id,
-                            child: Text(person.name),
-                          ))
-                      .toList(),
+                  value: ownerStatus,
+                  decoration: const InputDecoration(
+                    labelText: 'Status pemilik',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'active',
+                      child: Text('Aktif'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'inactive',
+                      child: Text('Nonaktif'),
+                    ),
+                  ],
                   onChanged: (value) {
-                    setDialogState(() => selectedOwnerId = value);
+                    if (value != null) {
+                      setDialogState(() => ownerStatus = value);
+                    }
                   },
                 ),
               ],
@@ -343,22 +335,29 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
     if (confirmed != true) {
       plate.dispose();
       model.dispose();
+      ownerReference.dispose();
+      ownerName.dispose();
       return;
     }
     final safePlate = plate.text.trim().toUpperCase();
     final safeModel = model.text.trim();
+    final safeOwnerReference = ownerReference.text.trim();
+    final safeOwnerName = ownerName.text.trim();
     plate.dispose();
     model.dispose();
-    if (safePlate.isEmpty || selectedOwnerId == null) {
+    ownerReference.dispose();
+    ownerName.dispose();
+    if (safePlate.isEmpty ||
+        safeOwnerReference.isEmpty ||
+        safeOwnerName.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Plat dan pemilik wajib dipilih')),
+        const SnackBar(
+          content: Text('Plat, referensi, dan nama pemilik wajib diisi'),
+        ),
       );
       return;
     }
-    final selectedOwner = _persons.firstWhere(
-      (person) => person.id == selectedOwnerId,
-    );
 
     try {
       if (vehicle == null) {
@@ -366,25 +365,37 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
           const Uuid().v4(),
           safePlate,
           selectedType,
-          selectedOwner.name,
-          safeModel,
-          selectedOwner.id,
+          ownerReference: safeOwnerReference,
+          ownerName: safeOwnerName,
+          vehicleModel: safeModel,
+          ownerStatus: ownerStatus,
         );
       } else {
+        final ownerIdentityChanged =
+            vehicle.ownerReference != safeOwnerReference ||
+            vehicle.ownerName != safeOwnerName;
+        if (ownerIdentityChanged) {
+          await _faceTemplates.delete(vehicle.id);
+        }
         await _db.updateVehicle(
           vehicle.id,
           safePlate,
           selectedType,
-          selectedOwner.name,
-          safeModel,
-          selectedOwner.id,
+          ownerReference: safeOwnerReference,
+          ownerName: safeOwnerName,
+          vehicleModel: safeModel,
+          ownerStatus: ownerStatus,
         );
       }
       await _reload();
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nomor plat sudah digunakan atau data tidak valid')),
+        const SnackBar(
+          content: Text(
+            'Kendaraan tidak dapat disimpan. Periksa nomor plat dan secure storage.',
+          ),
+        ),
       );
     }
   }
@@ -402,8 +413,15 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
       ),
     );
     if (confirmed == true) {
-      await action();
-      await _reload();
+      try {
+        await action();
+        await _reload();
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$title tidak dapat dihapus')),
+        );
+      }
     }
   }
 
@@ -415,7 +433,7 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text('Administrasi - ${widget.account.displayName}'),
@@ -436,8 +454,10 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
             tabAlignment: TabAlignment.start,
             tabs: [
               Tab(icon: Icon(Icons.badge_outlined), text: 'Petugas'),
-              Tab(icon: Icon(Icons.person_pin_outlined), text: 'Pemilik'),
-              Tab(icon: Icon(Icons.directions_car_outlined), text: 'Kendaraan'),
+              Tab(
+                icon: Icon(Icons.directions_car_outlined),
+                text: 'Kendaraan & Pemilik',
+              ),
               Tab(icon: Icon(Icons.history_rounded), text: 'Log Aktivitas'),
             ],
           ),
@@ -449,16 +469,13 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
               animation: tabController,
               builder: (context, _) {
                 final tabIndex = tabController.index;
-                if (tabIndex == 3) return const SizedBox.shrink();
+                if (tabIndex == 2) return const SizedBox.shrink();
                 return FloatingActionButton(
                   onPressed: tabIndex == 0
                       ? () => _editAccount()
-                      : tabIndex == 1
-                          ? () => _editPerson()
-                          : () => _editVehicle(),
+                      : () => _editVehicle(),
                   tooltip: switch (tabIndex) {
                     0 => 'Tambah petugas',
-                    1 => 'Tambah pemilik',
                     _ => 'Tambah kendaraan',
                   },
                   child: const Icon(Icons.add_rounded),
@@ -472,7 +489,6 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
             : TabBarView(
                 children: [
                   _buildAccounts(context),
-                  _buildPersons(context),
                   _buildVehicles(context),
                   _buildLogs(context),
                 ],
@@ -568,24 +584,32 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
       itemBuilder: (context, index) {
         final vehicle = _vehicles[index];
         final active = vehicle.status == 'active';
+        final ownerActive = vehicle.ownerStatus == 'active';
+        final enrolled = _enrolledFaceVehicleIds.contains(vehicle.id);
         return Card(
           child: ListTile(
             leading: CircleAvatar(
-              child: Icon(active
-                  ? Icons.directions_car_outlined
-                  : Icons.car_crash_outlined),
+              child: Icon(enrolled
+                  ? Icons.face_retouching_natural
+                  : Icons.directions_car_outlined),
             ),
             title: Text(vehicle.plate),
             subtitle: Text(
-              '${vehicle.ownerName}\n${vehicle.vehicleType}${vehicle.vehicleModel.isEmpty ? '' : ' · ${vehicle.vehicleModel}'} · ${active ? 'Aktif' : 'Nonaktif'}',
+              '${vehicle.ownerName} · ${vehicle.ownerReference}\n'
+              '${vehicle.vehicleType}${vehicle.vehicleModel.isEmpty ? '' : ' · ${vehicle.vehicleModel}'}\n'
+              'Kendaraan ${active ? 'aktif' : 'nonaktif'} · '
+              'Pemilik ${ownerActive ? 'aktif' : 'nonaktif'} · '
+              '${enrolled ? 'Wajah terdaftar' : 'Belum ada template wajah'}',
             ),
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
-              tooltip: 'Aksi kendaraan',
+              tooltip: 'Aksi kendaraan dan pemilik',
               onSelected: (action) async {
                 switch (action) {
                   case 'edit':
                     await _editVehicle(vehicle: vehicle);
+                  case 'enroll':
+                    await _enrollVehicleFace(vehicle);
                   case 'toggle':
                     await _db.setVehicleStatus(
                       vehicle.id,
@@ -595,87 +619,11 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
                   case 'delete':
                     await _confirmDelete(
                       'kendaraan',
-                      () => _db.deleteVehicle(vehicle.id),
+                      () async {
+                        await _faceTemplates.delete(vehicle.id);
+                        await _db.deleteVehicle(vehicle.id);
+                      },
                     );
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
-                  value: 'edit',
-                  child: ListTile(
-                    leading: Icon(Icons.edit_outlined),
-                    title: Text('Edit'),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'toggle',
-                  child: ListTile(
-                    leading: Icon(active
-                        ? Icons.block_rounded
-                        : Icons.check_circle_outline_rounded),
-                    title: Text(active ? 'Nonaktifkan' : 'Aktifkan'),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'delete',
-                  child: ListTile(
-                    leading: Icon(Icons.delete_outline_rounded),
-                    title: Text('Hapus'),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPersons(BuildContext context) {
-    if (_persons.isEmpty) {
-      return const Center(child: Text('Belum ada data pemilik'));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _persons.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, index) {
-        final person = _persons[index];
-        final active = person.status == 'active';
-        final enrolled = _enrolledFacePersonIds.contains(person.id);
-        return Card(
-          child: ListTile(
-            leading: CircleAvatar(
-              child: Icon(enrolled
-                  ? Icons.face_retouching_natural
-                  : Icons.person_outline_rounded),
-            ),
-            title: Text(person.name),
-            subtitle: Text(
-              '${person.reference} · ${active ? 'Aktif' : 'Nonaktif'} · ${enrolled ? 'Wajah terdaftar' : 'Belum ada template wajah'}',
-            ),
-            trailing: PopupMenuButton<String>(
-              tooltip: 'Aksi pemilik',
-              onSelected: (action) async {
-                switch (action) {
-                  case 'edit':
-                    await _editPerson(person: person);
-                  case 'enroll':
-                    await _enrollPersonFace(person);
-                  case 'toggle':
-                    await _db.setPersonStatus(
-                      person.id,
-                      active ? 'inactive' : 'active',
-                    );
-                    await _reload();
-                  case 'delete':
-                    await _confirmDelete('pemilik', () async {
-                      await _faceTemplates.delete(person.id);
-                      await _db.deletePerson(person.id);
-                    });
                 }
               },
               itemBuilder: (context) => [
@@ -691,7 +639,9 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
                   value: 'enroll',
                   child: ListTile(
                     leading: const Icon(Icons.face_retouching_natural),
-                    title: Text(enrolled ? 'Daftarkan ulang wajah' : 'Daftarkan wajah'),
+                    title: Text(
+                      enrolled ? 'Daftarkan ulang wajah' : 'Daftarkan wajah',
+                    ),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ),
