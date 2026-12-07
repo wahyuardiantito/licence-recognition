@@ -38,6 +38,7 @@ class AppLogo extends StatelessWidget {
               SizedBox(height: size * 0.24),
               Text(
                 'Sistem Identifikasi Kendaraan',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colorScheme.onSurface,
                   fontSize: size * 0.28,
@@ -48,6 +49,7 @@ class AppLogo extends StatelessWidget {
               SizedBox(height: size * 0.06),
               Text(
                 'Universitas Negeri Medan',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colorScheme.onSurfaceVariant,
                   fontSize: size * 0.16,

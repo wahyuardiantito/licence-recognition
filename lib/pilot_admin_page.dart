@@ -433,6 +433,7 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
           ],
           bottom: const TabBar(
             isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(icon: Icon(Icons.badge_outlined), text: 'Petugas'),
               Tab(icon: Icon(Icons.person_pin_outlined), text: 'Pemilik'),
