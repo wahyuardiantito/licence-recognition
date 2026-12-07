@@ -24,14 +24,16 @@ mode pilot lokal.
 3. Aplikasi mendeteksi plat dan menampilkan hasil OCR. Petugas memilih tindakan
    pemeriksaan pada plat yang ingin dicek.
 4. Setelah pemeriksaan plat selesai, petugas dapat mengambil atau memilih foto
-   wajah.
+   wajah. Foto langsung dianalisis di layar pemeriksaan; pada mode pilot,
+   embedding FaceNet juga langsung dibandingkan dengan template pemilik.
 5. Hasil kendaraan/pemilik dan status wajah ditampilkan jika tersedia.
 6. Tombol **Izinkan** aktif otomatis jika plat berstatus aktif/cocok dan
-   pencocokan wajah berhasil.
+   pencocokan wajah berhasil. Keputusan ini dapat disimpan tanpa komentar
+   tambahan karena sistem mencatat alasan kecocokan otomatis.
 7. Jika ada syarat yang belum terpenuhi, petugas dapat memilih **Tinjau**.
    Komentar yang diisi dapat disimpan sebagai keputusan tinjau atau digunakan
    untuk mengaktifkan **Izinkan** secara manual. Keputusan manual tetap dicatat
-   bersama komentar.
+   bersama komentar petugas.
 
 ### Perbedaan mode normal dan pilot
 

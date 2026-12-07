@@ -11,7 +11,6 @@ import 'package:platrecognition/app/app_splash_page.dart';
 import 'package:platrecognition/features/admin/admin_page.dart';
 import 'package:platrecognition/features/auth/auth_storage.dart';
 import 'package:platrecognition/features/auth/login_page.dart';
-import 'package:platrecognition/features/face/face_capture_page.dart';
 import 'package:platrecognition/features/face/face_detection_service.dart';
 import 'package:platrecognition/features/gate/gate_api.dart';
 import 'package:platrecognition/features/gate/gate_models.dart';
@@ -267,6 +266,7 @@ class _LprHomePageState extends State<LprHomePage> {
   final TextRecognizer _textRecognizer =
       TextRecognizer(script: TextRecognitionScript.latin);
   final ImagePicker _picker = ImagePicker();
+  final FaceDetectionService _faceDetectionService = FaceDetectionService();
 
   File? _imageFile;
   int _origWidth = 0;
@@ -274,7 +274,9 @@ class _LprHomePageState extends State<LprHomePage> {
   List<DetectionBox> _detections = [];
   bool _isModelReady = false;
   bool _isProcessing = false;
+  bool _isProcessingFace = false;
   bool _isCheckingGate = false;
+  bool _isSubmittingGateDecision = false;
   int _inferenceMs = 0;
   GateCheckResult? _gateResult;
   GateDecisionResult? _gateDecision;
@@ -299,10 +301,10 @@ class _LprHomePageState extends State<LprHomePage> {
       _gateResult?.overallStatus == 'match';
 
   bool get _faceMatches {
+    if (_isProcessingFace || _isComparingPilotFace) return false;
     if (_faceResult?.isReady != true) return false;
     if (widget.isPilotMode) {
       return _faceResult?.embedding != null &&
-          !_isComparingPilotFace &&
           _pilotFaceStatus == 'match' &&
           (_pilotFaceSimilarity ?? double.negativeInfinity) >=
               pilotFaceMatchThreshold;
@@ -314,6 +316,10 @@ class _LprHomePageState extends State<LprHomePage> {
 
   bool get _canAllowGateDecision =>
       _gateResult != null &&
+      !_isCheckingGate &&
+      !_isProcessingFace &&
+      !_isComparingPilotFace &&
+      !_isSubmittingGateDecision &&
       (_canAllowAutomatically ||
           (_manualReviewReason?.trim().isNotEmpty ?? false));
 
@@ -355,7 +361,7 @@ class _LprHomePageState extends State<LprHomePage> {
 
       setState(() {
         _isModelReady = true;
-        _statusMessage = 'Pemindai siap digunakan';
+        _statusMessage = 'Mesin Deteksi Siap';
       });
     } catch (e) {
       setState(() {
@@ -365,7 +371,13 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Future<void> _pickAndDetect(ImageSource source) async {
-    if (!_isModelReady || _isProcessing) return;
+    if (!_isModelReady ||
+        _isProcessing ||
+        _isProcessingFace ||
+        _isComparingPilotFace ||
+        _isSubmittingGateDecision) {
+      return;
+    }
 
     final XFile? picked = await _picker.pickImage(source: source);
     if (picked == null) return;
@@ -578,6 +590,11 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Future<void> _checkPlate(String plateText) async {
+    if (_isProcessingFace ||
+        _isComparingPilotFace ||
+        _isSubmittingGateDecision) {
+      return;
+    }
     setState(() {
       _isCheckingGate = true;
       _gateError = null;
@@ -699,23 +716,76 @@ class _LprHomePageState extends State<LprHomePage> {
     }
   }
 
-  Future<void> _captureFace() async {
-    if (_gateResult == null || _isCheckingGate) return;
+  Future<void> _captureFace(ImageSource source) async {
+    if (_gateResult == null ||
+        _isCheckingGate ||
+        _isProcessing ||
+        _isProcessingFace ||
+        _isComparingPilotFace ||
+        _isSubmittingGateDecision) {
+      return;
+    }
 
-    final result = await Navigator.of(context).push<FaceDetectionResult>(
-      MaterialPageRoute(
-        builder: (_) => FaceCapturePage(enableFaceNet: widget.isPilotMode),
-      ),
-    );
-    if (result == null || !mounted) return;
+    setState(() => _isProcessingFace = true);
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 92,
+      );
+      if (picked == null) {
+        if (mounted) setState(() => _isProcessingFace = false);
+        return;
+      }
+      if (!mounted) return;
 
+      setState(() {
+        _faceResult = null;
+        _pilotFaceSimilarity = null;
+        _pilotFaceStatus = 'not_checked';
+        _manualReviewReason = null;
+      });
+
+      final result = await _faceDetectionService.analyze(
+        File(picked.path),
+        generateEmbedding: widget.isPilotMode,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        _faceResult = result;
+        _isProcessingFace = false;
+      });
+      await _comparePilotFace();
+    } on PlatformException {
+      _showFaceCaptureFailure();
+    } on Exception {
+      _showFaceCaptureFailure();
+    }
+  }
+
+  void _showFaceCaptureFailure() {
+    if (!mounted) return;
     setState(() {
-      _faceResult = result;
+      _isProcessingFace = false;
+      _faceResult = const FaceDetectionResult(
+        isReady: false,
+        message: 'Foto wajah tidak dapat diproses',
+        faceCount: 0,
+      );
       _pilotFaceSimilarity = null;
-      _pilotFaceStatus = 'not_checked';
+      _pilotFaceStatus = 'comparison_failed';
       _manualReviewReason = null;
     });
-    await _comparePilotFace();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Foto wajah tidak dapat diproses. Periksa izin kamera atau galeri.',
+        ),
+      ),
+    );
   }
 
   String _pilotFaceStatusMessage(String status) {
@@ -743,6 +813,15 @@ class _LprHomePageState extends State<LprHomePage> {
           ),
         ),
       );
+      return;
+    }
+    if (decision == 'allow' && _canAllowAutomatically) {
+      await _submitGateDecision(decision, 'Plat dan wajah cocok otomatis');
+      return;
+    }
+    if (decision == 'allow' &&
+        (_manualReviewReason?.trim().isNotEmpty ?? false)) {
+      await _submitGateDecision(decision, _manualReviewReason!.trim());
       return;
     }
 
@@ -805,7 +884,13 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Future<void> _openGateReview() async {
-    if (_gateResult == null) return;
+    if (_gateResult == null ||
+        _isCheckingGate ||
+        _isProcessingFace ||
+        _isComparingPilotFace ||
+        _isSubmittingGateDecision) {
+      return;
+    }
 
     final reasonController = TextEditingController();
     final action = await showDialog<String>(
@@ -864,7 +949,7 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Future<void> _submitGateDecision(String decision, String reason) async {
-    if (_gateResult == null) return;
+    if (_gateResult == null || _isSubmittingGateDecision) return;
     if (decision == 'allow' && !_canAllowGateDecision) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -874,6 +959,7 @@ class _LprHomePageState extends State<LprHomePage> {
       return;
     }
 
+    setState(() => _isSubmittingGateDecision = true);
     try {
       if (widget.isPilotMode) {
         await PilotDatabase.instance.addGateCheck(PilotGateCheck(
@@ -920,6 +1006,10 @@ class _LprHomePageState extends State<LprHomePage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _gateError = 'Keputusan tidak dapat dicatat ke server');
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmittingGateDecision = false);
+      }
     }
   }
 
@@ -952,6 +1042,7 @@ class _LprHomePageState extends State<LprHomePage> {
   void dispose() {
     _interpreter?.close();
     _textRecognizer.close();
+    _faceDetectionService.close();
     _gateApi.close();
     super.dispose();
   }
@@ -1049,6 +1140,11 @@ class _LprHomePageState extends State<LprHomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_imageFile == null)
+                      SizedBox(
+                        height: MediaQuery.sizeOf(context).height - 240,
+                        child: _buildReadyScreen(),
+                      ),
                     if (_imageFile != null && !_isProcessing)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
@@ -1062,21 +1158,20 @@ class _LprHomePageState extends State<LprHomePage> {
                           ],
                         ),
                       ),
-                    SizedBox(
-                      height: _imageFile == null ? 230 : 290,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: colorScheme.outlineVariant),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (_imageFile == null)
-                              _buildEmptyPlaceholder()
-                            else
+                    if (_imageFile != null)
+                      SizedBox(
+                        height: 290,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border:
+                                Border.all(color: colorScheme.outlineVariant),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
                               InteractiveViewer(
                                 minScale: 1.0,
                                 maxScale: 5.0,
@@ -1094,7 +1189,9 @@ class _LprHomePageState extends State<LprHomePage> {
                                               _origWidth.toDouble(),
                                               _origHeight.toDouble(),
                                             ),
-                                            painter: HudBoundingBoxPainter(_detections),
+                                            painter: HudBoundingBoxPainter(
+                                              _detections,
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -1102,32 +1199,33 @@ class _LprHomePageState extends State<LprHomePage> {
                                   ),
                                 ),
                               ),
-                            if (_isProcessing)
-                              Container(
-                                color: colorScheme.scrim.withOpacity(0.56),
-                                child: const Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircularProgressIndicator(
-                                        color: Colors.white,
-                                      ),
-                                      SizedBox(height: 14),
-                                      Text(
-                                        'Mendeteksi objek dan membaca plat...',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
+                              if (_isProcessing)
+                                Container(
+                                  color:
+                                      colorScheme.scrim.withOpacity(0.56),
+                                  child: const Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        CircularProgressIndicator(
                                           color: Colors.white,
                                         ),
-                                      ),
-                                    ],
+                                        SizedBox(height: 14),
+                                        Text(
+                                          'Mendeteksi objek dan membaca plat...',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
                     if (_imageFile != null &&
                         !_isProcessing &&
                         plateList.isEmpty)
@@ -1367,27 +1465,55 @@ class _LprHomePageState extends State<LprHomePage> {
                                 ),
                               ),
                             ],
-                            if (_isComparingPilotFace) ...[
+                            if (_isProcessingFace || _isComparingPilotFace) ...[
                               const SizedBox(height: 10),
                               const LinearProgressIndicator(minHeight: 2),
                             ],
                             const SizedBox(height: 12),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: OutlinedButton.icon(
-                                onPressed:
-                                    _isCheckingGate || _isComparingPilotFace
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _isCheckingGate ||
+                                            _isProcessing ||
+                                            _isProcessingFace ||
+                                            _isComparingPilotFace ||
+                                            _isSubmittingGateDecision
                                         ? null
-                                        : _captureFace,
-                                icon: const Icon(
-                                  Icons.face_retouching_natural,
+                                        : () => _captureFace(ImageSource.camera),
+                                    icon: _isProcessingFace
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.face_retouching_natural,
+                                          ),
+                                    label: Text(
+                                      _isProcessingFace
+                                          ? 'Memproses wajah...'
+                                          : _faceResult == null
+                                              ? 'Ambil foto wajah'
+                                              : 'Ambil ulang wajah',
+                                    ),
+                                  ),
                                 ),
-                                label: Text(
-                                  _faceResult == null
-                                      ? 'Pindai wajah'
-                                      : 'Pindai ulang wajah',
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  tooltip: 'Pilih foto dari galeri',
+                                  onPressed: _isCheckingGate ||
+                                          _isProcessing ||
+                                          _isProcessingFace ||
+                                          _isComparingPilotFace ||
+                                          _isSubmittingGateDecision
+                                      ? null
+                                      : () => _captureFace(ImageSource.gallery),
+                                  icon: const Icon(Icons.photo_library_outlined),
                                 ),
-                              ),
+                              ],
                             ),
                             if (_manualReviewReason != null) ...[
                               const SizedBox(height: 10),
@@ -1404,7 +1530,12 @@ class _LprHomePageState extends State<LprHomePage> {
                                 children: [
                                   Expanded(
                                     child: OutlinedButton.icon(
-                                      onPressed: _openGateReview,
+                                      onPressed: _isProcessingFace ||
+                                              _isCheckingGate ||
+                                              _isComparingPilotFace ||
+                                              _isSubmittingGateDecision
+                                          ? null
+                                          : _openGateReview,
                                       icon: const Icon(
                                         Icons.rate_review_outlined,
                                       ),
@@ -1416,11 +1547,25 @@ class _LprHomePageState extends State<LprHomePage> {
                                     child: FilledButton.icon(
                                       onPressed: _canAllowGateDecision &&
                                               !_isCheckingGate &&
-                                              !_isComparingPilotFace
+                                              !_isProcessingFace &&
+                                              !_isComparingPilotFace &&
+                                              !_isSubmittingGateDecision
                                           ? () => _recordGateDecision('allow')
                                           : null,
-                                      icon: const Icon(Icons.check_rounded),
-                                      label: const Text('Izinkan'),
+                                      icon: _isSubmittingGateDecision
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(Icons.check_rounded),
+                                      label: Text(
+                                        _isSubmittingGateDecision
+                                            ? 'Menyimpan...'
+                                            : 'Izinkan',
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1476,39 +1621,108 @@ class _LprHomePageState extends State<LprHomePage> {
     );
   }
 
-  Widget _buildEmptyPlaceholder() {
+  Widget _buildReadyScreen() {
     final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.document_scanner_outlined,
-              size: 34,
-              color: theme.colorScheme.primary,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Siap memindai kendaraan',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Ambil foto atau pilih gambar untuk mendeteksi kendaraan dan nomor plat.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
-          ],
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          'Siap Memindai Kendaraan',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
-      ),
+        const SizedBox(height: 10),
+        Text(
+          'Pastikan kondisi berikut sebelum mengambil gambar agar plat nomor terbaca akurat:',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 34),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            children: const [
+              _CaptureGuideline(
+                icon: Icons.center_focus_strong,
+                title: 'Posisi Plat Terlihat Jelas',
+                description:
+                    'Ambil dari sudut depan atau belakang secara lurus.',
+              ),
+              SizedBox(height: 18),
+              _CaptureGuideline(
+                icon: Icons.wb_sunny_outlined,
+                title: 'Pencahayaan Cukup',
+                description:
+                    'Hindari silau lampu langsung atau bayangan gelap.',
+              ),
+              SizedBox(height: 18),
+              _CaptureGuideline(
+                icon: Icons.straighten,
+                title: 'Jarak Ideal (1,5 - 3 Meter)',
+                description:
+                    'Pastikan kendaraan dan plat masuk dalam bingkai foto.',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CaptureGuideline extends StatelessWidget {
+  const _CaptureGuideline({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 48,
+          child: Icon(
+            icon,
+            size: 32,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                description,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
