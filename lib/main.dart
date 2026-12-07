@@ -176,7 +176,7 @@ class _LprAppState extends State<LprApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'IndoLPR Vision',
+      title: 'Sistem Identifikasi Kendaraan',
       debugShowCheckedModeBanner: false,
       theme: _buildAppTheme(Brightness.light),
       darkTheme: _buildAppTheme(Brightness.dark),
@@ -983,14 +983,14 @@ class _LprHomePageState extends State<LprHomePage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'PENGENALAN PLAT NOMOR',
+                              'SISTEM IDENTIFIKASI KENDARAAN',
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0,
                               ),
                             ),
                             Text(
-                              'IndoLPR Vision',
+                              'Universitas Negeri Medan',
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),

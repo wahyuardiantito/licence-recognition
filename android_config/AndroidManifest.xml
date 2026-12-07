@@ -8,9 +8,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:label="Indonesian LPR"
+        android:label="Sistem Identifikasi Kendaraan"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/app_icon"
+        android:roundIcon="@drawable/app_icon"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

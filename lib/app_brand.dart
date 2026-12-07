@@ -13,8 +13,6 @@ class AppLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: colorScheme.primary,
-        borderRadius: BorderRadius.circular(size * 0.24),
         boxShadow: compact
             ? null
             : [
@@ -25,32 +23,9 @@ class AppLogo extends StatelessWidget {
                 ),
               ],
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(Icons.directions_car_filled_rounded,
-              size: size * 0.48, color: colorScheme.onPrimary),
-          Positioned(
-            bottom: size * 0.15,
-            child: Container(
-              width: size * 0.38,
-              height: size * 0.14,
-              decoration: BoxDecoration(
-                color: colorScheme.onPrimary,
-                borderRadius: BorderRadius.circular(size * 0.04),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                'LPR',
-                style: TextStyle(
-                  color: colorScheme.primary,
-                  fontSize: size * 0.085,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-          ),
-        ],
+      child: Image.asset(
+        'assets/Lambang_Universitas_Negeri_Medan.png',
+        fit: BoxFit.contain,
       ),
     );
 
@@ -62,7 +37,7 @@ class AppLogo extends StatelessWidget {
               icon,
               SizedBox(height: size * 0.24),
               Text(
-                'IndoLPR Vision',
+                'Sistem Identifikasi Kendaraan',
                 style: TextStyle(
                   color: colorScheme.onSurface,
                   fontSize: size * 0.28,
@@ -72,7 +47,7 @@ class AppLogo extends StatelessWidget {
               ),
               SizedBox(height: size * 0.06),
               Text(
-                'Campus Gate Recognition',
+                'Universitas Negeri Medan',
                 style: TextStyle(
                   color: colorScheme.onSurfaceVariant,
                   fontSize: size * 0.16,

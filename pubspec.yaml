@@ -1,5 +1,5 @@
 name: platrecognition
-description: Aplikasi Deteksi Kendaraan dan Pembacaan Plat Nomor Indonesia
+description: Sistem Identifikasi Kendaraan Universitas Negeri Medan
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -29,6 +29,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/Lambang_Universitas_Negeri_Medan.png
     - assets/models/best.tflite
     - assets/models/facenet.tflite
     - assets/models/labels.txt

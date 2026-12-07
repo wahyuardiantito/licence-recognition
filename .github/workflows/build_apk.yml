@@ -1,8 +1,8 @@
-name: Build Android APK (IndoLPR Vision)
+name: Build Android APK (Sistem Identifikasi Kendaraan)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, pilot/offline-sqlite ]
   workflow_dispatch:
 
 jobs:
@@ -32,6 +32,8 @@ jobs:
           cp -r /tmp/app_build/android .
           cp android_config/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp android_config/proguard-rules.pro android/app/proguard-rules.pro
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          cp assets/Lambang_Universitas_Negeri_Medan.png android/app/src/main/res/drawable-nodpi/app_icon.png
 
       - name: Konfigurasi build.gradle (compileSdk 35, minSdk 21 & noCompress tflite)
         run: |
@@ -71,5 +73,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: indolpr-vision-apk
+          name: sistem-identifikasi-kendaraan-apk
           path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
