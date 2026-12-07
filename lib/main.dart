@@ -287,7 +287,7 @@ class _LprHomePageState extends State<LprHomePage> {
   bool _isComparingPilotFace = false;
   final GateApi _gateApi = GateApi();
   final PilotFaceTemplateStore _faceTemplateStore = PilotFaceTemplateStore();
-  String _statusMessage = 'Menginisialisasi YOLOv8 Engine...';
+  String _statusMessage = 'Menyiapkan pemindai...';
 
   static const int inputSize = 640;
   static const double confThreshold = 0.45;
@@ -355,7 +355,7 @@ class _LprHomePageState extends State<LprHomePage> {
 
       setState(() {
         _isModelReady = true;
-        _statusMessage = 'AI Engine Siap';
+        _statusMessage = 'Pemindai siap digunakan';
       });
     } catch (e) {
       setState(() {
@@ -699,6 +699,25 @@ class _LprHomePageState extends State<LprHomePage> {
     }
   }
 
+  Future<void> _captureFace() async {
+    if (_gateResult == null || _isCheckingGate) return;
+
+    final result = await Navigator.of(context).push<FaceDetectionResult>(
+      MaterialPageRoute(
+        builder: (_) => FaceCapturePage(enableFaceNet: widget.isPilotMode),
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    setState(() {
+      _faceResult = result;
+      _pilotFaceSimilarity = null;
+      _pilotFaceStatus = 'not_checked';
+      _manualReviewReason = null;
+    });
+    await _comparePilotFace();
+  }
+
   String _pilotFaceStatusMessage(String status) {
     return switch (status) {
       'comparing' => 'Membandingkan dengan template pemilik...',
@@ -972,21 +991,24 @@ class _LprHomePageState extends State<LprHomePage> {
                 children: [
                   Row(
                     children: [
-                      const AppLogo(size: 42, compact: true),
-                      const SizedBox(width: 12),
+                      const AppLogo(size: 38, compact: true),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'SISTEM IDENTIFIKASI KENDARAAN',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0,
+                              'Sistem Identifikasi Kendaraan',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             Text(
-                              'Universitas Negeri Medan',
+                              widget.isPilotMode
+                                  ? 'Petugas · ${widget.pilotOperatorName}'
+                                  : 'Petugas gerbang · Universitas Negeri Medan',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),
@@ -995,49 +1017,13 @@ class _LprHomePageState extends State<LprHomePage> {
                         ),
                       ),
                       IconButton(
-                        tooltip: _gateResult == null
-                            ? 'Periksa plat terlebih dahulu'
-                            : widget.isPilotMode
-                                ? 'Pindai dan bandingkan wajah FaceNet'
-                                : 'Deteksi wajah',
-                        onPressed: _gateResult == null || _isCheckingGate
-                            ? null
-                            : () async {
-                                final result = await Navigator.of(context)
-                                    .push<FaceDetectionResult>(
-                                  MaterialPageRoute(
-                                    builder: (_) => FaceCapturePage(
-                                      enableFaceNet: widget.isPilotMode,
-                                    ),
-                                  ),
-                                );
-                                if (result != null && mounted) {
-                                  setState(() {
-                                    _faceResult = result;
-                                    _pilotFaceSimilarity = null;
-                                    _pilotFaceStatus = 'not_checked';
-                                    _manualReviewReason = null;
-                                  });
-                                  await _comparePilotFace();
-                                }
-                              },
-                        icon: const Icon(Icons.face_retouching_natural),
-                      ),
-                      IconButton(
                         tooltip: 'Keluar',
                         onPressed: widget.onLogout,
                         icon: const Icon(Icons.logout_rounded),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Universitas Negeri Medan',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Icon(Icons.circle, size: 8, color: statusColor),
@@ -1045,7 +1031,7 @@ class _LprHomePageState extends State<LprHomePage> {
                       Expanded(
                         child: Text(
                           _statusMessage,
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
@@ -1057,305 +1043,409 @@ class _LprHomePageState extends State<LprHomePage> {
                 ],
               ),
             ),
-
-            if (_imageFile != null && !_isProcessing)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                child: Row(
-                  children: [
-                    _SummaryMetric(label: 'Mobil', count: carCount),
-                    _SummaryDivider(color: colorScheme.outlineVariant),
-                    _SummaryMetric(label: 'Motor', count: motoCount),
-                    _SummaryDivider(color: colorScheme.outlineVariant),
-                    _SummaryMetric(label: 'Plat', count: plateList.length),
-                  ],
-                ),
-              ),
-
-            // --- KANVAS GAMBAR INTERAKTIF ---
             Expanded(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colorScheme.outlineVariant),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_imageFile == null)
-                      _buildEmptyPlaceholder()
-                    else
-                      InteractiveViewer(
-                        minScale: 1.0,
-                        maxScale: 5.0,
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.contain,
-                            child: SizedBox(
-                              width: _origWidth.toDouble(),
-                              height: _origHeight.toDouble(),
-                              child: Stack(
-                                children: [
-                                  Image.file(_imageFile!),
-                                  CustomPaint(
-                                    size: Size(
-                                      _origWidth.toDouble(),
-                                      _origHeight.toDouble(),
+                    if (_imageFile != null && !_isProcessing)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          children: [
+                            _SummaryMetric(label: 'Mobil', count: carCount),
+                            _SummaryDivider(color: colorScheme.outlineVariant),
+                            _SummaryMetric(label: 'Motor', count: motoCount),
+                            _SummaryDivider(color: colorScheme.outlineVariant),
+                            _SummaryMetric(label: 'Plat', count: plateList.length),
+                          ],
+                        ),
+                      ),
+                    SizedBox(
+                      height: _imageFile == null ? 230 : 290,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: colorScheme.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: colorScheme.outlineVariant),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (_imageFile == null)
+                              _buildEmptyPlaceholder()
+                            else
+                              InteractiveViewer(
+                                minScale: 1.0,
+                                maxScale: 5.0,
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.contain,
+                                    child: SizedBox(
+                                      width: _origWidth.toDouble(),
+                                      height: _origHeight.toDouble(),
+                                      child: Stack(
+                                        children: [
+                                          Image.file(_imageFile!),
+                                          CustomPaint(
+                                            size: Size(
+                                              _origWidth.toDouble(),
+                                              _origHeight.toDouble(),
+                                            ),
+                                            painter: HudBoundingBoxPainter(_detections),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    painter: HudBoundingBoxPainter(_detections),
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
+                            if (_isProcessing)
+                              Container(
+                                color: colorScheme.scrim.withOpacity(0.56),
+                                child: const Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircularProgressIndicator(
+                                        color: Colors.white,
+                                      ),
+                                      SizedBox(height: 14),
+                                      Text(
+                                        'Mendeteksi objek dan membaca plat...',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_imageFile != null &&
+                        !_isProcessing &&
+                        plateList.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          'Plat belum terdeteksi. Coba foto lain dengan plat terlihat jelas.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ),
-
-                    if (_isProcessing)
-                      Container(
-                        color: colorScheme.scrim.withOpacity(0.56),
-                        child: const Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                    if (plateList.isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          Text(
+                            'Plat terdeteksi',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${plateList.length} hasil',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ...List.generate(plateList.length, (index) {
+                        final detection = plateList[index];
+                        final plateText = detection.plateText ?? '-';
+                        final unreadable = plateText == 'TIDAK TERBACA';
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: colorScheme.outlineVariant,
+                            ),
+                          ),
+                          child: Row(
                             children: [
-                              CircularProgressIndicator(
-                                color: Colors.white,
-                              ),
-                              SizedBox(height: 14),
-                              Text(
-                                'Mendeteksi Objek & Membaca Plat...',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Plat ${index + 1} · OCR ${(detection.confidence * 100).toStringAsFixed(0)}%',
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      plateText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        fontFamily: 'monospace',
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                              ),
+                              IconButton(
+                                tooltip: 'Salin nomor plat',
+                                onPressed: unreadable
+                                    ? null
+                                    : () => _copyPlate(plateText),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.copy_outlined),
+                              ),
+                              const SizedBox(width: 4),
+                              FilledButton.tonalIcon(
+                                onPressed: _isCheckingGate || unreadable
+                                    ? null
+                                    : () => _checkPlate(plateText),
+                                icon: const Icon(
+                                  Icons.fact_check_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Periksa'),
                               ),
                             ],
                           ),
+                        );
+                      }),
+                    ],
+
+                    if (_isCheckingGate)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 14),
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                    if (_gateError != null)
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: colorScheme.onErrorContainer,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _gateError!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onErrorContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (_gateResult != null)
+                      Container(
+                        margin: const EdgeInsets.only(top: 16),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: colorScheme.outlineVariant),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  _gateResult!.overallStatus == 'match'
+                                      ? Icons.check_circle_outline_rounded
+                                      : Icons.info_outline_rounded,
+                                  color: _gateResult!.overallStatus == 'match'
+                                      ? colorScheme.primary
+                                      : colorScheme.tertiary,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _gateResultLabel(
+                                          _gateResult!.overallStatus,
+                                        ),
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        _gateResult!.decisionReason,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Divider(height: 1),
+                            ),
+                            _InspectionDetail(
+                              icon: Icons.directions_car_outlined,
+                              label: 'Kendaraan',
+                              value: vehicleDescription.isEmpty
+                                  ? 'Belum tersedia dari database'
+                                  : vehicleDescription,
+                            ),
+                            const SizedBox(height: 10),
+                            _InspectionDetail(
+                              icon: Icons.person_outline_rounded,
+                              label: 'Pemilik',
+                              value: ownerName?.isNotEmpty == true
+                                  ? ownerName!
+                                  : 'Belum tersedia dari database',
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Icon(
+                                  _faceResult?.isReady == true
+                                      ? Icons.face_retouching_natural
+                                      : Icons.face_outlined,
+                                  size: 20,
+                                  color: _faceResult?.isReady == true
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _faceResult == null
+                                        ? 'Wajah belum dipindai'
+                                        : '${_faceResult!.isReady ? 'Wajah siap' : 'Wajah belum siap'} · ${_faceResult!.message}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_faceResult != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                widget.isPilotMode
+                                    ? _pilotFaceSimilarity == null
+                                        ? _pilotFaceStatusMessage(
+                                            _pilotFaceStatus,
+                                          )
+                                        : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}'
+                                    : 'Pemindaian lokal memeriksa kualitas wajah; pencocokan identitas memerlukan hasil dari server.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (_isComparingPilotFace) ...[
+                              const SizedBox(height: 10),
+                              const LinearProgressIndicator(minHeight: 2),
+                            ],
+                            const SizedBox(height: 12),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed:
+                                    _isCheckingGate || _isComparingPilotFace
+                                        ? null
+                                        : _captureFace,
+                                icon: const Icon(
+                                  Icons.face_retouching_natural,
+                                ),
+                                label: Text(
+                                  _faceResult == null
+                                      ? 'Pindai wajah'
+                                      : 'Pindai ulang wajah',
+                                ),
+                              ),
+                            ),
+                            if (_manualReviewReason != null) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                'Komentar tinjauan: $_manualReviewReason',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.tertiary,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            if (_gateDecision == null)
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _openGateReview,
+                                      icon: const Icon(
+                                        Icons.rate_review_outlined,
+                                      ),
+                                      label: const Text('Tinjau'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      onPressed: _canAllowGateDecision &&
+                                              !_isCheckingGate &&
+                                              !_isComparingPilotFace
+                                          ? () => _recordGateDecision('allow')
+                                          : null,
+                                      icon: const Icon(Icons.check_rounded),
+                                      label: const Text('Izinkan'),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else
+                              Text(
+                                'Keputusan tersimpan: ${_gateDecision!.decision == 'allow' ? 'Izinkan' : 'Tinjau'} · ${_gateDecision!.reason}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.primary,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                   ],
                 ),
               ),
             ),
-
-            if (plateList.isNotEmpty)
-              SizedBox(
-                height: 78,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  itemCount: plateList.length,
-                  separatorBuilder: (_, __) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: VerticalDivider(
-                      width: 24,
-                      thickness: 1,
-                      color: colorScheme.outlineVariant,
-                    ),
-                  ),
-                  itemBuilder: (context, idx) {
-                    final p = plateList[idx];
-                    final plateStr = p.plateText ?? '-';
-                    return SizedBox(
-                      width: 220,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Plat ${idx + 1}  ·  ${(p.confidence * 100).toStringAsFixed(0)}% yakin',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                              Tooltip(
-                                message: 'Salin nomor plat',
-                                child: IconButton(
-                                  onPressed: () => _copyPlate(plateStr),
-                                  icon: const Icon(Icons.copy_rounded),
-                                  iconSize: 18,
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 36,
-                                    height: 36,
-                                  ),
-                                ),
-                              ),
-                              Tooltip(
-                                message: 'Periksa gerbang',
-                                child: IconButton(
-                                  onPressed: _isCheckingGate
-                                      ? null
-                                      : () => _checkPlate(plateStr),
-                                  icon: const Icon(Icons.verified_outlined),
-                                  iconSize: 18,
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 36,
-                                    height: 36,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            plateStr,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'monospace',
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: colorScheme.outlineVariant),
                 ),
               ),
-
-            if (_isCheckingGate)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: LinearProgressIndicator(),
-              ),
-            if (_gateError != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Text(
-                  _gateError!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.error,
-                  ),
-                ),
-              ),
-            if (_faceResult != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${_faceResult!.isReady ? 'Wajah siap' : 'Wajah belum siap'}: ${_faceResult!.message}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: _faceResult!.isReady
-                            ? colorScheme.primary
-                            : colorScheme.error,
-                      ),
-                    ),
-                    if (widget.isPilotMode) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        _pilotFaceSimilarity == null
-                            ? _pilotFaceStatusMessage(_pilotFaceStatus)
-                            : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ] else ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Pencocokan identitas wajah harus dikirim oleh server; pemindaian ini hanya memeriksa kualitas wajah.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            if (_isComparingPilotFace)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: LinearProgressIndicator(),
-              ),
-            if (_gateResult != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _gateResultLabel(_gateResult!.overallStatus),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _gateResult!.decisionReason,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Kendaraan: ${vehicleDescription.isEmpty ? 'Belum tersedia dari database' : vehicleDescription}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    Text(
-                      'Pemilik: ${ownerName?.isNotEmpty == true ? ownerName : 'Belum tersedia dari database'}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (_manualReviewReason != null)
-                      Text(
-                        'Komentar tinjauan: $_manualReviewReason',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.tertiary,
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    if (_gateDecision == null)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _openGateReview,
-                              icon: const Icon(Icons.manage_search_rounded),
-                              label: const Text('Tinjau'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: _canAllowGateDecision &&
-                                      !_isCheckingGate &&
-                                      !_isComparingPilotFace
-                                  ? () => _recordGateDecision('allow')
-                                  : null,
-                              icon: const Icon(Icons.check_circle_outline),
-                              label: const Text('Izinkan'),
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      Text(
-                        'Keputusan tersimpan: ${_gateDecision!.decision == 'allow' ? 'Izinkan' : 'Tinjau'} · ${_gateDecision!.reason}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.primary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
               child: Row(
                 children: [
                   Expanded(
@@ -1470,6 +1560,50 @@ class _SummaryDivider extends StatelessWidget {
       height: 20,
       margin: const EdgeInsets.symmetric(horizontal: 8),
       color: color,
+    );
+  }
+}
+
+class _InspectionDetail extends StatelessWidget {
+  const _InspectionDetail({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          icon,
+          size: 18,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 76,
+          child: Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ),
+      ],
     );
   }
 }
