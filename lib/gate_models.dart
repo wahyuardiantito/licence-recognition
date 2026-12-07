@@ -8,6 +8,9 @@ class GateCheckResult {
     required this.faceMatchStatus,
     required this.overallStatus,
     required this.decisionReason,
+    this.ownerName,
+    this.vehicleType,
+    this.vehicleModel,
   });
 
   factory GateCheckResult.fromJson(Map<String, dynamic> json) {
@@ -20,6 +23,9 @@ class GateCheckResult {
       faceMatchStatus: json['face_match_status'] as String,
       overallStatus: json['overall_status'] as String,
       decisionReason: json['decision_reason'] as String,
+      ownerName: json['owner_name'] as String?,
+      vehicleType: json['vehicle_type'] as String?,
+      vehicleModel: json['vehicle_model'] as String?,
     );
   }
 
@@ -31,6 +37,9 @@ class GateCheckResult {
   final String faceMatchStatus;
   final String overallStatus;
   final String decisionReason;
+  final String? ownerName;
+  final String? vehicleType;
+  final String? vehicleModel;
 }
 
 class GateDecisionResult {

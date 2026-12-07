@@ -279,10 +279,12 @@ class _LprHomePageState extends State<LprHomePage> {
   int _inferenceMs = 0;
   GateCheckResult? _gateResult;
   GateDecisionResult? _gateDecision;
+  PilotVehicle? _pilotVehicle;
   String? _gateError;
   FaceDetectionResult? _faceResult;
   double? _pilotFaceSimilarity;
   String _pilotFaceStatus = 'not_checked';
+  String? _manualReviewReason;
   bool _isComparingPilotFace = false;
   final GateApi _gateApi = GateApi();
   final PilotFaceTemplateStore _faceTemplateStore = PilotFaceTemplateStore();
@@ -291,6 +293,30 @@ class _LprHomePageState extends State<LprHomePage> {
   static const int inputSize = 640;
   static const double confThreshold = 0.45;
   static const double iouThreshold = 0.45;
+  static const double pilotFaceMatchThreshold = 0.75;
+
+  bool get _plateMatches =>
+      _gateResult?.registrationStatus == 'active' &&
+      _gateResult?.overallStatus == 'match';
+
+  bool get _faceMatches {
+    if (_faceResult?.isReady != true) return false;
+    if (widget.isPilotMode) {
+      return _faceResult?.embedding != null &&
+          !_isComparingPilotFace &&
+          _pilotFaceStatus == 'match' &&
+          (_pilotFaceSimilarity ?? double.negativeInfinity) >=
+              pilotFaceMatchThreshold;
+    }
+    return _gateResult?.faceMatchStatus == 'match';
+  }
+
+  bool get _canAllowAutomatically => _plateMatches && _faceMatches;
+
+  bool get _canAllowGateDecision =>
+      _gateResult != null &&
+      (_canAllowAutomatically ||
+          (_manualReviewReason?.trim().isNotEmpty ?? false));
 
   @override
   void initState() {
@@ -351,11 +377,12 @@ class _LprHomePageState extends State<LprHomePage> {
       _detections = [];
       _gateResult = null;
       _gateDecision = null;
-      _gateDecision = null;
+      _pilotVehicle = null;
       _gateError = null;
       _faceResult = null;
       _pilotFaceSimilarity = null;
       _pilotFaceStatus = 'not_checked';
+      _manualReviewReason = null;
       _statusMessage = 'Menganalisis gambar...';
     });
 
@@ -556,6 +583,12 @@ class _LprHomePageState extends State<LprHomePage> {
       _isCheckingGate = true;
       _gateError = null;
       _gateResult = null;
+      _gateDecision = null;
+      _pilotVehicle = null;
+      _faceResult = null;
+      _pilotFaceSimilarity = null;
+      _pilotFaceStatus = 'not_checked';
+      _manualReviewReason = null;
     });
 
     final plateNumber = plateText == 'TIDAK TERBACA' ? null : plateText;
@@ -564,9 +597,13 @@ class _LprHomePageState extends State<LprHomePage> {
         final lookup = plateNumber == null
             ? 'not_registered'
             : await PilotDatabase.instance.lookupPlate(plateNumber);
+        final vehicle = plateNumber == null
+            ? null
+            : await PilotDatabase.instance.getVehicleByPlate(plateNumber);
         if (!mounted) return;
         final isRegistered = lookup == 'registered';
         setState(() {
+          _pilotVehicle = vehicle;
           _gateResult = GateCheckResult(
             checkId: const Uuid().v4(),
             gateId: 'pilot-gate',
@@ -647,12 +684,14 @@ class _LprHomePageState extends State<LprHomePage> {
         if (enrolledEmbedding == null) {
           _pilotFaceStatus = 'template_missing';
         } else {
-          _pilotFaceSimilarity =
-              PilotFaceTemplateStore.cosineSimilarity(
+          final similarity = PilotFaceTemplateStore.cosineSimilarity(
             faceEmbedding,
             enrolledEmbedding,
           );
-          _pilotFaceStatus = 'manual_review';
+          _pilotFaceSimilarity = similarity;
+          _pilotFaceStatus = similarity >= pilotFaceMatchThreshold
+              ? 'match'
+              : 'mismatch';
         }
       }
     } catch (_) {
@@ -672,7 +711,8 @@ class _LprHomePageState extends State<LprHomePage> {
       'vehicle_not_authorized' => 'Lookup tidak menunjukkan kendaraan aktif dan terdaftar',
       'vehicle_unavailable' => 'Kendaraan aktif tidak ditemukan untuk plat ini',
       'comparison_failed' => 'Perbandingan wajah gagal; perlu tinjauan petugas',
-      'manual_review' => 'Skor tersedia; perlu tinjauan petugas',
+      'match' => 'Wajah cocok dengan template pemilik',
+      'mismatch' => 'Wajah tidak cocok dengan template pemilik',
       'not_checked' => 'Belum ada perbandingan FaceNet',
       _ => 'Perlu tinjauan petugas',
     };
@@ -680,8 +720,20 @@ class _LprHomePageState extends State<LprHomePage> {
 
   Future<void> _recordGateDecision(String decision) async {
     if (_gateResult == null) return;
+    if (decision == 'allow' && !_canAllowGateDecision) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Izinkan hanya tersedia setelah syarat cocok atau tinjauan manual',
+          ),
+        ),
+      );
+      return;
+    }
 
-    final reasonController = TextEditingController();
+    final reasonController = TextEditingController(
+      text: _manualReviewReason ?? '',
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -707,13 +759,102 @@ class _LprHomePageState extends State<LprHomePage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true) {
+      reasonController.dispose();
+      return;
+    }
 
     final reason = reasonController.text.trim();
     if (reason.isEmpty) {
+      reasonController.dispose();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Alasan keputusan wajib diisi')),
+      );
+      return;
+    }
+    if (decision == 'allow' && !_canAllowGateDecision) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Izinkan hanya tersedia setelah syarat cocok atau tinjauan manual',
+          ),
+        ),
+      );
+      reasonController.dispose();
+      return;
+    }
+
+    reasonController.dispose();
+    await _submitGateDecision(decision, reason);
+  }
+
+  Future<void> _openGateReview() async {
+    if (_gateResult == null) return;
+
+    final reasonController = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Tinjau hasil pemeriksaan'),
+        content: TextField(
+          controller: reasonController,
+          maxLines: 3,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            labelText: 'Komentar petugas',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'refer'),
+            child: const Text('Simpan Tinjau'),
+          ),
+          if (!_canAllowAutomatically)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'override'),
+              child: const Text('Komentar & Izinkan'),
+            ),
+        ],
+      ),
+    );
+    final reason = reasonController.text.trim();
+    reasonController.dispose();
+    if (action == null) return;
+    if (reason.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Komentar petugas wajib diisi')),
+      );
+      return;
+    }
+
+    if (action == 'override') {
+      if (!mounted) return;
+      setState(() => _manualReviewReason = reason);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Komentar tersimpan; Izinkan manual sekarang aktif'),
+        ),
+      );
+      return;
+    }
+
+    await _submitGateDecision('refer', reason);
+  }
+
+  Future<void> _submitGateDecision(String decision, String reason) async {
+    if (_gateResult == null) return;
+    if (decision == 'allow' && !_canAllowGateDecision) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Izinkan hanya tersedia setelah syarat cocok atau tinjauan manual'),
+        ),
       );
       return;
     }
@@ -764,15 +905,13 @@ class _LprHomePageState extends State<LprHomePage> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _gateError = 'Keputusan tidak dapat dicatat ke server');
-    } finally {
-      reasonController.dispose();
     }
   }
 
   String _gateResultLabel(String status) {
     switch (status) {
       case 'match':
-        return 'Hasil: Cocok';
+        return 'Hasil plat: Terdaftar dan aktif';
       case 'no_match':
         return 'Hasil: Wajah tidak cocok';
       case 'not_registered':
@@ -808,6 +947,16 @@ class _LprHomePageState extends State<LprHomePage> {
     final colorScheme = theme.colorScheme;
     final carCount = _detections.where((d) => d.classId == 0).length;
     final plateList = _detections.where((d) => d.classId == 1).toList();
+    final vehicleDescription = [
+      _pilotVehicle?.vehicleType ?? _gateResult?.vehicleType,
+      _pilotVehicle?.vehicleModel ?? _gateResult?.vehicleModel,
+    ]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .join(' ');
+    final ownerName =
+        (_pilotVehicle?.ownerName ?? _gateResult?.ownerName)?.trim();
     final motoCount = _detections.where((d) => d.classId == 2).length;
     final statusColor = _statusMessage.startsWith('Error') ||
             _statusMessage.startsWith('Gagal')
@@ -850,26 +999,32 @@ class _LprHomePageState extends State<LprHomePage> {
                         ),
                       ),
                       IconButton(
-                        tooltip: widget.isPilotMode
-                            ? 'Pindai dan bandingkan wajah FaceNet'
-                            : 'Deteksi wajah',
-                        onPressed: () async {
-                          final result = await Navigator.of(context).push<FaceDetectionResult>(
-                            MaterialPageRoute(
-                              builder: (_) => FaceCapturePage(
-                                enableFaceNet: widget.isPilotMode,
-                              ),
-                            ),
-                          );
-                          if (result != null && mounted) {
-                            setState(() {
-                              _faceResult = result;
-                              _pilotFaceSimilarity = null;
-                              _pilotFaceStatus = 'not_checked';
-                            });
-                            await _comparePilotFace();
-                          }
-                        },
+                        tooltip: _gateResult == null
+                            ? 'Periksa plat terlebih dahulu'
+                            : widget.isPilotMode
+                                ? 'Pindai dan bandingkan wajah FaceNet'
+                                : 'Deteksi wajah',
+                        onPressed: _gateResult == null || _isCheckingGate
+                            ? null
+                            : () async {
+                                final result = await Navigator.of(context)
+                                    .push<FaceDetectionResult>(
+                                  MaterialPageRoute(
+                                    builder: (_) => FaceCapturePage(
+                                      enableFaceNet: widget.isPilotMode,
+                                    ),
+                                  ),
+                                );
+                                if (result != null && mounted) {
+                                  setState(() {
+                                    _faceResult = result;
+                                    _pilotFaceSimilarity = null;
+                                    _pilotFaceStatus = 'not_checked';
+                                    _manualReviewReason = null;
+                                  });
+                                  await _comparePilotFace();
+                                }
+                              },
                         icon: const Icon(Icons.face_retouching_natural),
                       ),
                       IconButton(
@@ -1106,7 +1261,15 @@ class _LprHomePageState extends State<LprHomePage> {
                       Text(
                         _pilotFaceSimilarity == null
                             ? _pilotFaceStatusMessage(_pilotFaceStatus)
-                            : 'Cosine similarity: ${_pilotFaceSimilarity!.toStringAsFixed(3)} · keputusan tetap manual',
+                            : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Pencocokan identitas wajah harus dikirim oleh server; pemindaian ini hanya memeriksa kualitas wajah.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -1139,13 +1302,33 @@ class _LprHomePageState extends State<LprHomePage> {
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Kendaraan: ${vehicleDescription.isEmpty ? 'Belum tersedia dari database' : vehicleDescription}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      'Pemilik: ${ownerName?.isNotEmpty == true ? ownerName : 'Belum tersedia dari database'}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (_manualReviewReason != null)
+                      Text(
+                        'Komentar tinjauan: $_manualReviewReason',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.tertiary,
+                        ),
+                      ),
                     const SizedBox(height: 10),
                     if (_gateDecision == null)
                       Row(
                         children: [
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: () => _recordGateDecision('refer'),
+                              onPressed: _openGateReview,
                               icon: const Icon(Icons.manage_search_rounded),
                               label: const Text('Tinjau'),
                             ),
@@ -1153,7 +1336,9 @@ class _LprHomePageState extends State<LprHomePage> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: _faceResult?.isReady == true
+                              onPressed: _canAllowGateDecision &&
+                                      !_isCheckingGate &&
+                                      !_isComparingPilotFace
                                   ? () => _recordGateDecision('allow')
                                   : null,
                               icon: const Icon(Icons.check_circle_outline),
