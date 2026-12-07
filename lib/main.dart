@@ -1222,7 +1222,7 @@ class _LprHomePageState extends State<LprHomePage> {
                                     ),
                                   ),
                                 ),
-                            ),
+                            ],
                           ),
                         ),
                       ),
