@@ -697,7 +697,7 @@ class _LprHomePageState extends State<LprHomePage> {
         if (enrolledEmbedding == null) {
           _pilotFaceStatus = 'template_missing';
         } else {
-          final similarity = PilotFaceTemplateStore.cosineSimilarity(
+          final similarity = PilotFaceTemplateStore.centeredCosineSimilarity(
             faceEmbedding,
             enrolledEmbedding,
           );

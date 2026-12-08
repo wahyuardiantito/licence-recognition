@@ -40,7 +40,7 @@ mode pilot lokal.
 | Mode | Login dan data | Pencocokan wajah |
 | --- | --- | --- |
 | Normal | Login dan pemeriksaan plat dilakukan melalui backend. | Aplikasi saat ini memeriksa kualitas wajah secara lokal. Pencocokan identitas memerlukan dukungan backend yang mengembalikan `face_match_status: match`. |
-| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | FaceNet membandingkan embedding dengan template yang dikaitkan ke kendaraan di secure storage perangkat. Ambang awal cosine similarity adalah `0.75`. |
+| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | FaceNet membandingkan embedding yang sudah dikurangi rata-ratanya (centered cosine similarity) dengan template yang dikaitkan ke kendaraan di secure storage perangkat. Ambang awal adalah `0.75`. |
 
 Di administrasi pilot, pemilik tidak lagi dikelola pada tab terpisah. Form
 kendaraan memuat nomor plat, jenis/model kendaraan, referensi dan nama pemilik,
@@ -57,8 +57,11 @@ Respons API normal dapat menyertakan `owner_name`, `vehicle_type`, dan
 detail ditampilkan sebagai belum tersedia.
 
 > **Catatan:** Ambang FaceNet `0.75` adalah nilai awal untuk uji pilot, bukan
-> ambang yang sudah dikalibrasi untuk penggunaan produksi. Validasi dengan data
-> uji yang representatif sebelum mengandalkannya untuk keputusan akses.
+> ambang yang sudah dikalibrasi untuk penggunaan produksi. Skor dihitung setelah
+> mengurangi bias rata-rata pada output model yang nonnegatif, agar cosine
+> similarity mentah tidak menggelembungkan skor untuk wajah berbeda. Validasi
+> dengan data uji yang representatif sebelum mengandalkannya untuk keputusan
+> akses.
 
 ## Akun dan data demo mode pilot
 

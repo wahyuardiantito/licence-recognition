@@ -39,7 +39,6 @@ class FaceDetectionService {
 
   static const int _inputSize = 160;
   static const int _embeddingSize = 512;
-  static const double _embeddingScale = 0.0235294122248888;
 
   Future<Interpreter> _getInterpreter() {
     if (_interpreter != null) return Future.value(_interpreter);
@@ -172,12 +171,21 @@ class FaceDetectionService {
       1,
       (_) => List<int>.filled(_embeddingSize, 0),
     );
-    (await _getInterpreter()).run(
+    final interpreter = await _getInterpreter();
+    final outputTensor = interpreter.getOutputTensor(0);
+    final quantization = outputTensor.params;
+    if (!quantization.scale.isFinite || quantization.scale <= 0) {
+      throw StateError('Invalid FaceNet output quantization scale');
+    }
+    final scale = quantization.scale;
+    final zeroPoint = quantization.zeroPoint;
+
+    interpreter.run(
       inputBuffer.reshape([1, _inputSize, _inputSize, 3]),
       output,
     );
     return output.first
-        .map((value) => value * _embeddingScale)
+        .map((value) => (value - zeroPoint) * scale)
         .toList(growable: false);
   }
 

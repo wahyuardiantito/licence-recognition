@@ -693,7 +693,7 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
         final allowed = check.decision == 'allow';
         final faceSummary = check.faceSimilarity == null
             ? 'FaceNet: ${check.faceMatchStatus}'
-            : 'Cosine similarity ${check.faceSimilarity!.toStringAsFixed(3)} · tinjauan manual';
+            : 'Kesamaan terpusat ${check.faceSimilarity!.toStringAsFixed(3)} · tinjauan manual';
         return Card(
           child: ListTile(
             leading: CircleAvatar(

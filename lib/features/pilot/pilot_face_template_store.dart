@@ -75,22 +75,39 @@ class PilotFaceTemplateStore {
     }
   }
 
-  static double cosineSimilarity(List<double> left, List<double> right) {
-    if (left.length != embeddingDimension || right.length != embeddingDimension) {
+  static double centeredCosineSimilarity(
+    List<double> left,
+    List<double> right,
+  ) {
+    if (left.length != embeddingDimension ||
+        right.length != embeddingDimension) {
       throw ArgumentError('Face embedding dimensions do not match');
     }
+
+    var leftMean = 0.0;
+    var rightMean = 0.0;
+    for (var index = 0; index < embeddingDimension; index++) {
+      leftMean += left[index];
+      rightMean += right[index];
+    }
+    leftMean /= embeddingDimension;
+    rightMean /= embeddingDimension;
 
     var dot = 0.0;
     var leftNorm = 0.0;
     var rightNorm = 0.0;
     for (var index = 0; index < embeddingDimension; index++) {
-      dot += left[index] * right[index];
-      leftNorm += left[index] * left[index];
-      rightNorm += right[index] * right[index];
+      final centeredLeft = left[index] - leftMean;
+      final centeredRight = right[index] - rightMean;
+      dot += centeredLeft * centeredRight;
+      leftNorm += centeredLeft * centeredLeft;
+      rightNorm += centeredRight * centeredRight;
     }
 
     final denominator = math.sqrt(leftNorm) * math.sqrt(rightNorm);
-    if (denominator == 0) throw ArgumentError('Empty face embedding');
+    if (denominator == 0) {
+      throw ArgumentError('Face embedding has no feature variation');
+    }
     return (dot / denominator).clamp(-1.0, 1.0);
   }
 }
