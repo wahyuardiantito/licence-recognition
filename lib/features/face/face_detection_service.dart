@@ -39,7 +39,9 @@ class FaceDetectionService {
 
   static const int _inputSize = 160;
   static const int _embeddingSize = 512;
-  static const double _embeddingScale = 0.0235294122248888;
+
+  double? _outputScale;
+  int _outputZeroPoint = 0;
 
   Future<Interpreter> _getInterpreter() {
     if (_interpreter != null) return Future.value(_interpreter);
@@ -47,6 +49,25 @@ class FaceDetectionService {
       'assets/models/facenet.tflite',
       options: InterpreterOptions()..threads = 2,
     ).then((interpreter) {
+      try {
+        final outputTensor = interpreter.getOutputTensor(0);
+        final outputParams = outputTensor.params;
+        if (outputTensor.type != TensorType.uint8 ||
+            outputTensor.shape.last != _embeddingSize) {
+          throw StateError(
+            'Unsupported FaceNet output tensor: '
+            '${outputTensor.type} ${outputTensor.shape}',
+          );
+        }
+        if (!outputParams.scale.isFinite || outputParams.scale <= 0) {
+          throw StateError('Invalid FaceNet output quantization scale');
+        }
+        _outputScale = outputParams.scale;
+        _outputZeroPoint = outputParams.zeroPoint;
+      } catch (_) {
+        interpreter.close();
+        rethrow;
+      }
       _interpreter = interpreter;
       return interpreter;
     });
@@ -176,9 +197,23 @@ class FaceDetectionService {
       inputBuffer.reshape([1, _inputSize, _inputSize, 3]),
       output,
     );
-    return output.first
-        .map((value) => value * _embeddingScale)
+    final outputScale = _outputScale;
+    if (outputScale == null) {
+      throw StateError('FaceNet output quantization is not initialized');
+    }
+    final embedding = output.first
+        .map((value) => (value - _outputZeroPoint) * outputScale)
         .toList(growable: false);
+
+    var squaredNorm = 0.0;
+    for (final value in embedding) {
+      if (!value.isFinite) throw const FormatException('Invalid face embedding');
+      squaredNorm += value * value;
+    }
+    if (squaredNorm <= 0) {
+      throw const FormatException('Degenerate face embedding');
+    }
+    return embedding;
   }
 
   void close() {

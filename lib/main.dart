@@ -13,6 +13,7 @@ import 'package:platrecognition/features/auth/auth_storage.dart';
 import 'package:platrecognition/features/auth/login_page.dart';
 import 'package:platrecognition/features/face/face_capture_page.dart';
 import 'package:platrecognition/features/face/face_detection_service.dart';
+import 'package:platrecognition/features/face/face_embedding_space.dart';
 import 'package:platrecognition/features/gate/gate_api.dart';
 import 'package:platrecognition/features/gate/gate_models.dart';
 import 'package:platrecognition/features/pilot/pilot_admin_page.dart';
@@ -293,7 +294,11 @@ class _LprHomePageState extends State<LprHomePage> {
   static const int inputSize = 640;
   static const double confThreshold = 0.45;
   static const double iouThreshold = 0.45;
-  static const double pilotFaceMatchThreshold = 0.75;
+  // Skor dihitung pada ruang terpusat (lihat FaceEmbeddingSpace). Titik awal
+  // pilot: pada set validasi 4+4 foto publik, pasangan berbeda orang tertinggi
+  // 0.568 dan pasangan orang sama terendah 0.619. Kalibrasi ulang dengan data
+  // gerbang nyata sebelum mengandalkannya untuk keputusan akses.
+  static const double pilotFaceMatchThreshold = 0.60;
 
   bool get _plateMatches =>
       _gateResult?.registrationStatus == 'active' &&
@@ -684,14 +689,18 @@ class _LprHomePageState extends State<LprHomePage> {
         if (enrolledEmbedding == null) {
           _pilotFaceStatus = 'template_missing';
         } else {
-          final similarity = PilotFaceTemplateStore.cosineSimilarity(
+          final space = await FaceEmbeddingSpace.load();
+          final comparison = space.compare(
             faceEmbedding,
             enrolledEmbedding,
+            threshold: pilotFaceMatchThreshold,
           );
-          _pilotFaceSimilarity = similarity;
-          _pilotFaceStatus = similarity >= pilotFaceMatchThreshold
-              ? 'match'
-              : 'mismatch';
+          _pilotFaceSimilarity = comparison.score;
+          _pilotFaceStatus = comparison.isDegenerate
+              ? 'embedding_degenerate'
+              : comparison.isMatch
+                  ? 'match'
+                  : 'mismatch';
         }
       }
     } catch (_) {
@@ -711,6 +720,7 @@ class _LprHomePageState extends State<LprHomePage> {
       'vehicle_not_authorized' => 'Lookup tidak menunjukkan kendaraan aktif dan terdaftar',
       'vehicle_unavailable' => 'Kendaraan aktif tidak ditemukan untuk plat ini',
       'comparison_failed' => 'Perbandingan wajah gagal; perlu tinjauan petugas',
+      'embedding_degenerate' => 'Embedding wajah tidak valid; ulangi pengambilan foto',
       'match' => 'Wajah cocok dengan template pemilik',
       'mismatch' => 'Wajah tidak cocok dengan template pemilik',
       'not_checked' => 'Belum ada perbandingan FaceNet',
@@ -1261,7 +1271,7 @@ class _LprHomePageState extends State<LprHomePage> {
                       Text(
                         _pilotFaceSimilarity == null
                             ? _pilotFaceStatusMessage(_pilotFaceStatus)
-                            : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}',
+                            : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor terpusat ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),

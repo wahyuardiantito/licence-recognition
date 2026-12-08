@@ -1,12 +1,15 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class PilotFaceTemplateStore {
   static const modelId = 'facenet_inceptionresnetv1_160_uint8';
+
+  // "+mc1": templates are scored in the mean-centered space described by
+  // [FaceEmbeddingSpace] (assets/models/facenet_mean.json). Templates written by
+  // the previous raw-cosine build are rejected and must be enrolled again.
   static const modelVersion =
-      'sha256-2c2a5f007baf5015c23e2881ad0276f9974ad22a13859f4a642786ea73d2585f';
+      'sha256-2c2a5f007baf5015c23e2881ad0276f9974ad22a13859f4a642786ea73d2585f+mc1';
   static const embeddingDimension = 512;
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
@@ -55,23 +58,4 @@ class PilotFaceTemplateStore {
   }
 
   Future<void> delete(String personId) => _storage.delete(key: _key(personId));
-
-  static double cosineSimilarity(List<double> left, List<double> right) {
-    if (left.length != embeddingDimension || right.length != embeddingDimension) {
-      throw ArgumentError('Face embedding dimensions do not match');
-    }
-
-    var dot = 0.0;
-    var leftNorm = 0.0;
-    var rightNorm = 0.0;
-    for (var index = 0; index < embeddingDimension; index++) {
-      dot += left[index] * right[index];
-      leftNorm += left[index] * left[index];
-      rightNorm += right[index] * right[index];
-    }
-
-    final denominator = math.sqrt(leftNorm) * math.sqrt(rightNorm);
-    if (denominator == 0) throw ArgumentError('Empty face embedding');
-    return (dot / denominator).clamp(-1.0, 1.0);
-  }
 }

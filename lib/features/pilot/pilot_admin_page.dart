@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:platrecognition/features/face/face_capture_page.dart';
 import 'package:platrecognition/features/face/face_detection_service.dart';
+import 'package:platrecognition/features/face/face_embedding_space.dart';
 import 'package:platrecognition/features/pilot/pilot_database.dart';
 import 'package:platrecognition/features/pilot/pilot_face_template_store.dart';
 
@@ -156,8 +157,10 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
         builder: (_) => const FaceCapturePage(enableFaceNet: true),
       ),
     );
-    if (result?.embedding == null || result?.isReady != true) {
-      if (!mounted || result == null) return;
+    if (result == null) return;
+    final faceEmbedding = result.embedding;
+    if (faceEmbedding == null || !result.isReady) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(result.message)),
       );
@@ -165,7 +168,17 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
     }
 
     try {
-      await _faceTemplates.save(person.id, result!.embedding!);
+      final space = await FaceEmbeddingSpace.load();
+      if (!space.isUsable(faceEmbedding)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Embedding wajah tidak valid; ulangi pengambilan foto'),
+          ),
+        );
+        return;
+      }
+      await _faceTemplates.save(person.id, faceEmbedding);
       await _reload();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

@@ -37,15 +37,24 @@ mode pilot lokal.
 | Mode | Login dan data | Pencocokan wajah |
 | --- | --- | --- |
 | Normal | Login dan pemeriksaan plat dilakukan melalui backend. | Aplikasi saat ini memeriksa kualitas wajah secara lokal. Pencocokan identitas memerlukan dukungan backend yang mengembalikan `face_match_status: match`. |
-| Pilot | Login dan data registrasi disimpan lokal menggunakan SQLite. | FaceNet membandingkan embedding dengan template pemilik yang tersimpan di secure storage perangkat. Ambang awal cosine similarity adalah `0.75`. |
+| Pilot | Login dan data registrasi disimpan lokal menggunakan SQLite. | FaceNet membandingkan embedding dengan template pemilik yang tersimpan di secure storage perangkat. Cosine similarity dihitung pada ruang terpusat (embedding dikurangi rata-rata referensi `assets/models/facenet_mean.json`) dengan ambang awal `0.60`. |
 
 Respons API normal dapat menyertakan `owner_name`, `vehicle_type`, dan
 `vehicle_model` agar detail tersebut ditampilkan. Jika field tidak dikirim,
 detail ditampilkan sebagai belum tersedia.
 
-> **Catatan:** Ambang FaceNet `0.75` adalah nilai awal untuk uji pilot, bukan
-> ambang yang sudah dikalibrasi untuk penggunaan produksi. Validasi dengan data
-> uji yang representatif sebelum mengandalkannya untuk keputusan akses.
+> **Catatan:** Ambang FaceNet `0.60` (skor cosine terpusat) adalah nilai awal
+> untuk uji pilot, bukan ambang yang sudah dikalibrasi untuk penggunaan
+> produksi. Model `facenet.tflite` memakai kuantisasi uint8 dengan zero point 0
+> sehingga komponen negatif terpotong dan cosine mentah tidak dapat memisahkan
+> identitas (pasangan berbeda orang dapat mencapai `0.90`). Karena itu skor
+> selalu dihitung setelah pengurangan rata-rata wajah referensi. Pada set
+> validasi 4+4 foto publik, pasangan berbeda orang tertinggi `0.568` dan
+> pasangan orang sama terendah `0.619`. Validasi dengan data gerbang yang
+> representatif sebelum mengandalkannya untuk keputusan akses.
+>
+> Template wajah yang didaftarkan sebelum perubahan ini (versi model lama)
+> otomatis dianggap tidak ada dan harus didaftarkan ulang oleh admin pilot.
 
 ## Akun dan data demo mode pilot
 
@@ -78,6 +87,7 @@ Model aplikasi berada di `assets/models/`:
 
 - `best.tflite` — model deteksi kendaraan/plat
 - `facenet.tflite` — model embedding wajah untuk mode pilot
+- `facenet_mean.json` — rata-rata embedding referensi untuk mean-centering
 - `labels.txt` — label model deteksi
 
 Logo aplikasi berada di `assets/Lambang_Universitas_Negeri_Medan.png`.
@@ -144,7 +154,9 @@ lib/
     pilot/                   Administrasi, SQLite, dan template pilot
     plate/                   Parsing teks plat
 test/
-  plate_text_parser_test.dart Tes parser plat
+  plate_text_parser_test.dart       Tes parser plat
+  face_embedding_space_test.dart    Tes regresi ambang wajah terpusat
+  fixtures/                         Embedding nyata untuk tes regresi
 android_config/            Manifest dan konfigurasi Android untuk workflow
 .github/workflows/         Build APK otomatis
 ```

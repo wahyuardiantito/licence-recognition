@@ -32,4 +32,5 @@ flutter:
     - assets/Lambang_Universitas_Negeri_Medan.png
     - assets/models/best.tflite
     - assets/models/facenet.tflite
+    - assets/models/facenet_mean.json
     - assets/models/labels.txt
