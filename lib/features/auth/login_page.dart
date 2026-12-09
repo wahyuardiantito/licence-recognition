@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:http/http.dart' as http;
+
 import 'package:platrecognition/app/app_brand.dart';
 import 'package:platrecognition/app/app_config.dart';
+import 'package:platrecognition/app/server_config.dart';
 import 'package:platrecognition/features/auth/auth_storage.dart';
 import 'package:platrecognition/features/gate/gate_api.dart';
 
@@ -21,13 +21,13 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  /// Peran petugas di backend. Akun lain tidak diperbolehkan masuk aplikasi.
-  static const _officerRole = 'operator';
+  static const _allowedRoles = {'operator', 'registry_admin'};
 
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _api = GateApi();
   final _storage = AuthStorage();
+  final _serverConfig = ServerConfig();
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _error;
@@ -44,17 +44,21 @@ class _LoginPageState extends State<LoginPage> {
         _passwordController.text,
       );
 
-      // Aplikasi ini hanya untuk petugas. Akun admin dikelola lewat web admin.
       final profile = await _api.readCurrentUser(token);
       final role = profile['role'] as String?;
-      if (role != _officerRole) {
+      if (!_allowedRoles.contains(role)) {
         await _storage.clear();
         if (!mounted) return;
-        setState(() => _error = _roleError(role));
+        setState(() => _error = 'Akun ini tidak memiliki akses aplikasi.');
         return;
       }
 
-      await _storage.writeToken(token);
+      await _storage.writeSession(
+        token: token,
+        role: role!,
+        username: profile['username'] as String?,
+        displayName: profile['display_name'] as String?,
+      );
       widget.onAuthenticated(token);
     } on ApiException catch (error) {
       setState(() => _error = error.message);
@@ -68,98 +72,71 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  String _roleError(String? role) {
-    if (role == 'registry_admin') {
-      return 'Akun admin hanya dapat masuk melalui web admin. '
-          'Silakan masuk dengan akun petugas.';
-    }
-    return 'Akun ini tidak memiliki peran petugas dan tidak dapat '
-        'digunakan di aplikasi.';
-  }
-
   Future<void> _showServerConfigDialog(BuildContext context) async {
-    String currentUrl = AppConfig.baseUrl;
-    final TextEditingController _urlController = TextEditingController(text: currentUrl);
-    
-    bool isValidUrl = await _testServerUrl(currentUrl);
-    
-    await showDialog(
+    final currentUrl = AppConfig.baseUrl;
+    final urlController = TextEditingController(text: currentUrl);
+    final reachable = await _serverConfig.testConnection(currentUrl);
+    if (!mounted) return;
+
+    await showDialog<void>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Konfigurasi Server'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Koneksi saat ini: ${isValidUrl ? 'Berhasil' : 'Gagal'}'),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _urlController,
-                decoration: const InputDecoration(
-                  labelText: 'URL Server',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.link),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Masukkan URL server';
-                  }
-                  if (!value.startsWith('http://') && !value.startsWith('https://')) {
-                    return 'URL harus dimulai dengan http:// atau https://';
-                  }
-                  return null;
-                },
+      builder: (context) => AlertDialog(
+        title: const Text('Konfigurasi Server'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Koneksi saat ini: ${reachable ? 'Berhasil' : 'Gagal'}'),
+            const SizedBox(height: 10),
+            TextField(
+              controller: urlController,
+              decoration: const InputDecoration(
+                labelText: 'URL Server',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.link),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final url = _urlController.text.trim();
-                if (url.isNotEmpty) {
-                  bool isConnected = await _testServerUrl(url);
-                  if (isConnected) {
-                    // Save the new URL to AppConfig
-                    AppConfig.baseUrl = url;
-                    // Also save to secure storage for persistence
-                    await const FlutterSecureStorage().write(
-                      key: 'server_url', 
-                      value: url
-                    );
-                    Navigator.of(context).pop();
-                    // Show success message
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('URL server disimpan')),
-                    );
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('URL server tidak dapat dihubungi')),
-                    );
-                  }
-                }
-              },
-              child: const Text('Simpan'),
             ),
           ],
-        );
-      },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final url = urlController.text.trim();
+              if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('URL harus dimulai dengan http:// atau https://'),
+                  ),
+                );
+                return;
+              }
+              final connected = await _serverConfig.testConnection(url);
+              if (!connected) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('URL server tidak dapat dihubungi'),
+                    ),
+                  );
+                }
+                return;
+              }
+              await _serverConfig.saveBaseUrl(url);
+              if (!context.mounted) return;
+              Navigator.of(context).pop();
+              setState(() {});
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('URL server disimpan')),
+              );
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
     );
-  }
-
-  Future<bool> _testServerUrl(String url) async {
-    try {
-      final uri = Uri.parse(url.replaceAll('/api/v1', '/api/v1/health'));
-      final response = await http.get(uri).timeout(const Duration(seconds: 5));
-      return response.statusCode == 200;
-    } catch (e) {
-      return false;
-    }
   }
 
   @override
@@ -167,6 +144,7 @@ class _LoginPageState extends State<LoginPage> {
     _usernameController.dispose();
     _passwordController.dispose();
     _api.close();
+    _serverConfig.close();
     super.dispose();
   }
 
@@ -238,18 +216,18 @@ class _LoginPageState extends State<LoginPage> {
                               const SizedBox(height: 28),
                             ],
                             Text(
-                              'Masuk petugas',
+                              'Masuk petugas / admin',
                               style: theme.textTheme.headlineSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0,
-                                  ),
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             Text(
                               'Gunakan akun terdaftar untuk mengakses sistem.',
                               style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                             const SizedBox(height: 28),
                             TextField(
@@ -265,8 +243,7 @@ class _LoginPageState extends State<LoginPage> {
                             TextField(
                               controller: _passwordController,
                               obscureText: _obscurePassword,
-                              onSubmitted: (_) =>
-                                  _isLoading ? null : _login(),
+                              onSubmitted: (_) => _isLoading ? null : _login(),
                               autofillHints: const [AutofillHints.password],
                               decoration: InputDecoration(
                                 labelText: 'Password',
@@ -276,8 +253,9 @@ class _LoginPageState extends State<LoginPage> {
                                   tooltip: _obscurePassword
                                       ? 'Tampilkan password'
                                       : 'Sembunyikan password',
-                                  onPressed: () => setState(() =>
-                                      _obscurePassword = !_obscurePassword),
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
                                   icon: Icon(_obscurePassword
                                       ? Icons.visibility_outlined
                                       : Icons.visibility_off_outlined),
@@ -295,7 +273,8 @@ class _LoginPageState extends State<LoginPage> {
                                 child: Text(
                                   _error!,
                                   style: TextStyle(
-                                      color: colorScheme.onErrorContainer),
+                                    color: colorScheme.onErrorContainer,
+                                  ),
                                 ),
                               ),
                             ],
@@ -324,8 +303,7 @@ class _LoginPageState extends State<LoginPage> {
                                 onPressed:
                                     _isLoading ? null : widget.onPilotMode,
                                 icon: const Icon(Icons.science_outlined),
-                                label:
-                                    const Text('Sign in for Pilot Test'),
+                                label: const Text('Sign in for Pilot Test'),
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -339,16 +317,16 @@ class _LoginPageState extends State<LoginPage> {
                               'Server: ${AppConfig.baseUrl}',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               'Universitas Negeri Medan',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.labelMedium?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ],
                         ),

@@ -1,8 +1,8 @@
 """Manual smoke test against a running server.
 
 Usage:
-    python -m uvicorn app.main:app --port 8011
-    python smoke_admin_web.py http://127.0.0.1:8011 <admin-username> <admin-password>
+    python -m uvicorn app.main:app --port 8080
+    python smoke_admin_web.py http://127.0.0.1:8080 <admin-username> <admin-password>
 """
 
 from __future__ import annotations

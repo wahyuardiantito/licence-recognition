@@ -151,6 +151,29 @@ def initialize_database(database_path: Path | None = None) -> None:
         connection.execute("INSERT OR IGNORE INTO schema_migrations (version) VALUES (3)")
         connection.execute("INSERT OR IGNORE INTO schema_migrations (version) VALUES (4)")
         connection.execute("INSERT OR IGNORE INTO schema_migrations (version) VALUES (5)")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id TEXT PRIMARY KEY,
+                actor_user_id TEXT REFERENCES users(id),
+                actor_username TEXT NOT NULL,
+                action TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT,
+                metadata TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx "
+            "ON audit_logs(created_at DESC)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS audit_logs_actor_idx "
+            "ON audit_logs(actor_user_id)"
+        )
+        connection.execute("INSERT OR IGNORE INTO schema_migrations (version) VALUES (6)")
 
 
 def check_database(database_path: Path | None = None) -> bool:

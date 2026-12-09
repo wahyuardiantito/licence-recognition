@@ -44,7 +44,7 @@ def load_settings() -> Settings:
     _load_dotenv(BACKEND_ROOT / ".env")
     return Settings(
         host=os.getenv("BACKEND_HOST", "0.0.0.0"),
-        port=int(os.getenv("BACKEND_PORT", "8000")),
+        port=int(os.getenv("BACKEND_PORT", "8080")),
         database_path=Path(os.getenv("DATABASE_PATH", "data/system.db")),
         jwt_secret_key=os.getenv("JWT_SECRET_KEY", ""),
         jwt_access_token_minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "60")),

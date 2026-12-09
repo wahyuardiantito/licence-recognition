@@ -19,6 +19,7 @@ from app.core.face_templates import (
 )
 from app.core.gate_policy import ALLOW, REASON_TEXT, REVIEW, evaluate_recommendation
 from app.core.plates import normalize_plate
+from app.services import audit
 
 
 router = APIRouter(prefix="/gate", tags=["gate"])
@@ -316,6 +317,14 @@ def record_decision(
             raise HTTPException(
                 status_code=409, detail="A decision was already recorded"
             )
+        audit.record(
+            connection,
+            user,
+            "check.decision",
+            "check",
+            check_id,
+            {"decision": payload.decision},
+        )
         return {
             "check_id": check_id,
             "manual_decision": payload.decision,

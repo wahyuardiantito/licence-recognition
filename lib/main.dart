@@ -7,7 +7,10 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:platrecognition/app/app_brand.dart';
+import 'package:platrecognition/app/app_config.dart';
 import 'package:platrecognition/app/app_splash_page.dart';
+import 'package:platrecognition/app/server_config.dart';
+import 'package:platrecognition/features/admin/admin_page.dart';
 import 'package:platrecognition/features/auth/auth_storage.dart';
 import 'package:platrecognition/features/auth/login_page.dart';
 import 'package:platrecognition/features/face/face_detection_service.dart';
@@ -86,7 +89,10 @@ class LprApp extends StatefulWidget {
 class _LprAppState extends State<LprApp> {
   final AuthStorage _storage = AuthStorage();
   final GateApi _gateApi = GateApi();
+  final ServerConfig _serverConfig = ServerConfig();
   String? _token;
+  String? _role;
+  String _displayName = '';
   bool _isCheckingSession = true;
   bool _isPilotMode = false;
   PilotAccount? _pilotAccount;
@@ -99,11 +105,14 @@ class _LprAppState extends State<LprApp> {
   }
 
   Future<void> _restoreSession() async {
+    // Baca URL server tersimpan sebelum memverifikasi sesi.
+    AppConfig.baseUrl = await _serverConfig.readBaseUrl();
     final token = await _storage.readToken();
     if (!mounted) return;
     if (token == null) {
       setState(() {
         _token = null;
+        _role = null;
         _isCheckingSession = false;
       });
       return;
@@ -112,19 +121,27 @@ class _LprAppState extends State<LprApp> {
     try {
       final profile = await _gateApi.readCurrentUser(token);
       final role = profile['role'] as String?;
-      // Sesi admin lama tidak boleh membuka aplikasi: admin hanya di web.
-      if (role != 'operator') {
+      if (role != 'operator' && role != 'registry_admin') {
         await _storage.clear();
         if (!mounted) return;
         setState(() {
           _token = null;
+          _role = null;
           _isCheckingSession = false;
         });
         return;
       }
+      await _storage.writeSession(
+        token: token,
+        role: role!,
+        username: profile['username'] as String?,
+        displayName: profile['display_name'] as String?,
+      );
       if (!mounted) return;
       setState(() {
         _token = token;
+        _role = role;
+        _displayName = profile['display_name'] as String? ?? '';
         _isCheckingSession = false;
       });
     } catch (_) {
@@ -132,6 +149,7 @@ class _LprAppState extends State<LprApp> {
       if (!mounted) return;
       setState(() {
         _token = null;
+        _role = null;
         _isCheckingSession = false;
       });
     }
@@ -141,23 +159,33 @@ class _LprAppState extends State<LprApp> {
     try {
       final profile = await _gateApi.readCurrentUser(token);
       final role = profile['role'] as String?;
-      if (role != 'operator') {
+      if (role != 'operator' && role != 'registry_admin') {
         await _storage.clear();
         if (!mounted) return;
         setState(() {
           _token = null;
+          _role = null;
         });
         return;
       }
+      await _storage.writeSession(
+        token: token,
+        role: role!,
+        username: profile['username'] as String?,
+        displayName: profile['display_name'] as String?,
+      );
       if (!mounted) return;
       setState(() {
         _token = token;
+        _role = role;
+        _displayName = profile['display_name'] as String? ?? '';
       });
     } catch (_) {
       await _storage.clear();
       if (!mounted) return;
       setState(() {
         _token = null;
+        _role = null;
       });
     }
   }
@@ -167,6 +195,8 @@ class _LprAppState extends State<LprApp> {
     if (!mounted) return;
     setState(() {
       _token = null;
+      _role = null;
+      _displayName = '';
       _isPilotMode = false;
       _pilotAccount = null;
     });
@@ -182,6 +212,7 @@ class _LprAppState extends State<LprApp> {
   @override
   void dispose() {
     _gateApi.close();
+    _serverConfig.close();
     super.dispose();
   }
 
@@ -228,7 +259,13 @@ class _LprAppState extends State<LprApp> {
                         setState(() => _isPilotMode = true);
                       },
                     )
-                  : LprHomePage(token: _token!, onLogout: _logout),
+                  : _role == 'registry_admin'
+                      ? AdminHomePage(
+                          token: _token!,
+                          displayName: _displayName,
+                          onLogout: _logout,
+                        )
+                      : LprHomePage(token: _token!, onLogout: _logout),
     );
   }
 }

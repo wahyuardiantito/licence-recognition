@@ -47,6 +47,9 @@
         <a class="nav-link {{ 'is-active' if active == 'operators' else '' }}" href="/admin/operators" {{ 'aria-current=page' if active == 'operators' else '' }}>
           <svg class="icon"><use href="#i-badge"></use></svg><span>Petugas</span>
         </a>
+        <a class="nav-link {{ 'is-active' if active == 'audit' else '' }}" href="/admin/audit" {{ 'aria-current=page' if active == 'audit' else '' }}>
+          <svg class="icon"><use href="#i-inbox"></use></svg><span>Log Aktivitas</span>
+        </a>
       </nav>
 
       <div class="sidebar-footer">

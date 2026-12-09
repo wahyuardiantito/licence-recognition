@@ -133,21 +133,24 @@ flutter test
 Backend FastAPI/SQLite berada di `backend/`. Tersedia health check, login token,
 pengelolaan petugas, registrasi pemilik/kendaraan, template wajah pemilik,
 pemeriksaan gerbang dengan rekomendasi otomatis dan keputusan petugas, serta web
-admin di `http://localhost:8000/admin` untuk memantau dan mengelola data. Audit
-log belum tersedia. Petunjuk instalasi dan menjalankan backend di Windows/Android
-terdapat di [`backend/README.md`](backend/README.md).
+admin di `http://localhost:8080/admin` untuk memantau dan mengelola data.
+Aktivitas admin di aplikasi dan web tercatat pada audit log yang sama.
 
-Login di aplikasi Android hanya menerima akun petugas (role `operator`).
-Akun dengan role `registry_admin` ditolak pada layar login dan sesi lama
-admin dibersihkan saat aplikasi dibuka; pengelolaan admin dilakukan lewat web
-admin di `/admin`.
+Login aplikasi menerima akun petugas (role `operator`) dan akun admin
+(role `registry_admin`). Petugas masuk ke layar pemeriksaan gerbang; admin masuk
+ke konsol admin di aplikasi dengan data yang sama seperti web admin. Template
+wajah pemilik didaftarkan dari HP melalui konsol admin: embedding dibuat di
+perangkat dan hanya vektor template yang dikirim ke backend.
+
+URL server yang diubah melalui menu **Konfigurasi Server** disimpan dan dipakai
+lagi saat aplikasi dibuka berikutnya.
 
 Mode normal memerlukan backend yang dapat dijangkau. Konfigurasi default API
-adalah `http://10.0.2.2:8000/api/v1`, yaitu alamat host dari Android Emulator.
+adalah `http://10.0.2.2:8080/api/v1`, yaitu alamat host dari Android Emulator.
 Untuk menjalankan dari perangkat fisik, ganti dengan IP LAN komputer:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=http://192.168.1.85:8000/api/v1 --dart-define=GATE_ID=GATE-DEMO-01
+flutter run --dart-define=API_BASE_URL=http://192.168.1.85:8080/api/v1 --dart-define=GATE_ID=GATE-DEMO-01
 ```
 
 Gunakan HTTPS untuk server produksi. Argumen tersebut hanya berlaku jika
@@ -173,18 +176,18 @@ ke branch `main` atau `pilot/offline-sqlite`, atau dapat dijalankan manual:
 2. Pilih **Build Android APK (Sistem Identifikasi Kendaraan)**.
 3. Klik **Run workflow**.
 4. **api_base_url** boleh diisi bila ingin menimpa sementara, misalnya
-   `http://192.168.1.85:8000/api/v1`. Kosongkan untuk memakai repository
+   `http://192.168.1.85:8080/api/v1`. Kosongkan untuk memakai repository
    variable atau default workflow.
 5. Setelah selesai, unduh artifact `sistem-identifikasi-kendaraan-apk`.
 
 Input **api_base_url** dan **gate_id** sengaja dibiarkan kosong agar tidak
 menimpa repository variable. Bila dikosongkan, workflow memakai repository
-variable, lalu default di workflow (`http://192.168.1.85:8000/api/v1` dan
+variable, lalu default di workflow (`http://192.168.1.85:8080/api/v1` dan
 `GATE-DEMO-01`), sehingga build otomatis dari push juga langsung menunjuk ke
 backend LAN tersebut. Untuk menghindari mengisi input setiap kali, set
 repository variable di **Settings → Secrets and variables → Actions → Variables**:
 
-- `API_BASE_URL` — contoh `http://192.168.1.85:8000/api/v1`
+- `API_BASE_URL` — contoh `http://192.168.1.85:8080/api/v1`
 - `GATE_ID` — contoh `GATE-DEMO-01`
 
 Urutan prioritas: input `workflow_dispatch` → repository variable → default di
@@ -200,7 +203,7 @@ Catatan penting untuk HP fisik:
 
 - Alamat backend harus IP LAN komputer yang menjalankan server, **bukan**
   `10.0.2.2` (khusus emulator) dan bukan `localhost`.
-- HP dan komputer harus di Wi-Fi yang sama, dan port 8000 harus diizinkan
+- HP dan komputer harus di Wi-Fi yang sama, dan port 8080 harus diizinkan
   Windows Firewall untuk profil Private.
 - IP DHCP dapat berubah. Bila berubah, jalankan ulang workflow dengan
   `api_base_url` baru, atau gunakan IP statis/reservasi DHCP di router.
@@ -213,10 +216,10 @@ assets/
   Lambang_Universitas...   Logo aplikasi
 lib/
   main.dart                  Entry point dan penghubung alur aplikasi
-  app/                       Branding, konfigurasi, dan splash
+  app/                       Branding, konfigurasi server, dan splash
   features/
-    admin/                   Administrasi registrasi normal
-    auth/                    Login normal dan penyimpanan sesi
+    admin/                   Konsol admin (API, model, dan tab data)
+    auth/                    Login dan penyimpanan sesi
     face/                    Pengambilan, deteksi, dan embedding wajah
     gate/                    API dan model pemeriksaan gerbang
     pilot/                   Administrasi, SQLite, dan pemeriksaan pilot
@@ -225,6 +228,7 @@ test/
   plate_text_parser_test.dart Tes parser plat
   pilot_face_match_policy_test.dart Tes kebijakan izin wajah pilot
   pilot_face_similarity_test.dart Tes metrik cosine embedding wajah
+  server_config_test.dart  Tes pembentukan URL health server
 android_config/            Manifest dan konfigurasi Android untuk workflow
 .github/workflows/         Build APK otomatis
 ```

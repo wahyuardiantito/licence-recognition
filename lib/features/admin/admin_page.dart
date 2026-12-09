@@ -2,29 +2,44 @@ import 'package:flutter/material.dart';
 
 import 'package:platrecognition/features/admin/admin_api.dart';
 import 'package:platrecognition/features/admin/admin_models.dart';
+import 'package:platrecognition/features/face/face_capture_page.dart';
+import 'package:platrecognition/features/face/face_detection_service.dart';
 import 'package:platrecognition/features/gate/gate_api.dart';
 
-class AdminPage extends StatefulWidget {
-  const AdminPage({
+/// Admin console in the app. All data comes from the same REST API used by
+/// the web admin, so both surfaces stay in sync.
+class AdminHomePage extends StatefulWidget {
+  const AdminHomePage({
     super.key,
     required this.token,
+    required this.displayName,
     required this.onLogout,
   });
 
   final String token;
+  final String displayName;
   final VoidCallback onLogout;
 
   @override
-  State<AdminPage> createState() => _AdminPageState();
+  State<AdminHomePage> createState() => _AdminHomePageState();
 }
 
-class _AdminPageState extends State<AdminPage> {
+class _AdminHomePageState extends State<AdminHomePage> {
   final _api = AdminApi();
-  List<PersonRecord> _persons = [];
-  List<VehicleRecord> _vehicles = [];
-  List<AuthorizationRecord> _authorizations = [];
   bool _isLoading = true;
   String? _error;
+  StatsSummary _stats = const StatsSummary(
+    persons: 0,
+    vehicles: 0,
+    operators: 0,
+    templates: 0,
+    checks: 0,
+  );
+  List<PersonRecord> _persons = [];
+  List<VehicleRecord> _vehicles = [];
+  List<OperatorRecord> _operators = [];
+  List<CheckRecord> _checks = [];
+  List<AuditRecord> _logs = [];
 
   @override
   void initState() {
@@ -38,14 +53,22 @@ class _AdminPageState extends State<AdminPage> {
       _error = null;
     });
     try {
+      final stats = await _api.getStats(widget.token);
       final persons = await _api.getPersons(widget.token);
       final vehicles = await _api.getVehicles(widget.token);
-      final authorizations = await _api.getAuthorizations(widget.token);
+      final operators = await _api.getOperators(widget.token);
+      final checks = await _api.getChecks(widget.token);
+      final logs = await _api.getAuditLogs(widget.token);
       if (!mounted) return;
       setState(() {
+        _stats = StatsSummary.fromJson(
+          stats['stats'] as Map<String, dynamic>? ?? const {},
+        );
         _persons = persons;
         _vehicles = vehicles;
-        _authorizations = authorizations;
+        _operators = operators;
+        _checks = checks;
+        _logs = logs;
         _isLoading = false;
       });
     } on ApiException catch (error) {
@@ -57,7 +80,7 @@ class _AdminPageState extends State<AdminPage> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Tidak dapat memuat registrasi';
+        _error = 'Tidak dapat memuat data admin';
         _isLoading = false;
       });
     }
@@ -66,16 +89,126 @@ class _AdminPageState extends State<AdminPage> {
   Future<void> _createPerson() async {
     final reference = TextEditingController();
     final name = TextEditingController();
-    final result = await showDialog<bool>(
+    final created = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Tambah Orang'),
+        title: const Text('Tambah Pemilik'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: reference,
-              decoration: const InputDecoration(labelText: 'Referensi kampus sintetis'),
+              decoration: const InputDecoration(labelText: 'Referensi kampus'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Nama lengkap'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (created != true) return;
+    await _run(() => _api.createPerson(
+          widget.token,
+          reference.text.trim(),
+          name.text.trim(),
+        ));
+  }
+
+  Future<void> _createVehicle() async {
+    if (_persons.isEmpty) {
+      _showMessage('Tambahkan pemilik terlebih dahulu');
+      return;
+    }
+    final plate = TextEditingController();
+    final type = TextEditingController();
+    String ownerId = _persons.first.id;
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Tambah Kendaraan'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: plate,
+                decoration: const InputDecoration(labelText: 'Nomor plat'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: ownerId,
+                decoration: const InputDecoration(labelText: 'Pemilik'),
+                items: _persons
+                    .map((person) => DropdownMenuItem(
+                          value: person.id,
+                          child: Text(person.displayName),
+                        ))
+                    .toList(),
+                onChanged: (value) =>
+                    setDialogState(() => ownerId = value ?? ownerId),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: type,
+                decoration: const InputDecoration(labelText: 'Jenis (opsional)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (created != true) return;
+    await _run(() => _api.createVehicle(
+          widget.token,
+          plateNumber: plate.text.trim(),
+          ownerId: ownerId,
+          vehicleType: type.text.trim().isEmpty ? null : type.text.trim(),
+        ));
+  }
+
+  Future<void> _createOperator() async {
+    final username = TextEditingController();
+    final password = TextEditingController();
+    final name = TextEditingController();
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Tambah Petugas'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: username,
+              decoration: const InputDecoration(labelText: 'Username'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: password,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -85,106 +218,129 @@ class _AdminPageState extends State<AdminPage> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tambah')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Simpan'),
+          ),
         ],
       ),
     );
-    if (result != true) return;
-    try {
-      await _api.createPerson(widget.token, reference.text.trim(), name.text.trim());
-      await _reload();
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    }
+    if (created != true) return;
+    await _run(() => _api.createOperator(
+          widget.token,
+          username: username.text.trim(),
+          password: password.text,
+          displayName: name.text.trim(),
+        ));
   }
 
-  Future<void> _createVehicle() async {
-    final plate = TextEditingController();
-    final type = TextEditingController();
-    final result = await showDialog<bool>(
+  Future<void> _enrollFace(PersonRecord person) async {
+    final consent = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Tambah Kendaraan'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: plate,
-              decoration: const InputDecoration(labelText: 'Nomor plat'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: type,
-              decoration: const InputDecoration(labelText: 'Jenis (opsional)'),
-            ),
-          ],
+        title: const Text('Persetujuan pemilik'),
+        content: Text(
+          'Pastikan ${person.displayName} menyetujui pengambilan template wajah. '
+          'Foto tidak dikirim atau disimpan; hanya vektor wajah yang dikirim.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tambah')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Setuju, lanjut'),
+          ),
         ],
       ),
     );
-    if (result != true) return;
-    try {
-      await _api.createVehicle(
-        widget.token,
-        plate.text.trim(),
-        type.text.trim().isEmpty ? null : type.text.trim(),
-      );
-      await _reload();
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    }
+    if (consent != true || !mounted) return;
+
+    final result = await Navigator.push<FaceDetectionResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const FaceCapturePage(enableFaceNet: true),
+      ),
+    );
+    final embedding = result?.embedding;
+    if (result?.isReady != true || embedding == null) return;
+
+    await _run(() => _api.createFaceTemplate(
+          widget.token,
+          personId: person.id,
+          embedding: embedding,
+          modelVersion: FaceDetectionService.modelVersion,
+          preprocessingVersion: FaceDetectionService.preprocessingVersion,
+        ));
+    if (mounted) _showMessage('Template wajah tersimpan');
   }
 
-  Future<void> _createAuthorization() async {
-    String? vehicleId;
-    String? personId;
-    final result = await showDialog<bool>(
+  Future<void> _showTemplates(PersonRecord person) async {
+    List<FaceTemplateRecord> templates;
+    try {
+      templates = await _api.getFaceTemplates(widget.token, person.id);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Tambah Otorisasi'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                value: vehicleId,
-                decoration: const InputDecoration(labelText: 'Kendaraan'),
-                items: _vehicles.map((item) => DropdownMenuItem(
-                  value: item.id,
-                  child: Text(item.plateNumber),
-                )).toList(),
-                onChanged: (value) => setDialogState(() => vehicleId = value),
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text('Template wajah · ${person.displayName}'),
+              subtitle: Text('${templates.length} template'),
+            ),
+            if (templates.isEmpty)
+              const ListTile(title: Text('Belum ada template')),
+            for (final template in templates)
+              ListTile(
+                title: Text(template.modelVersion),
+                subtitle: Text(
+                  '${template.preprocessingVersion} · '
+                  '${template.isActive ? 'aktif' : 'nonaktif'}',
+                ),
+                trailing: template.isActive
+                    ? TextButton(
+                        onPressed: () async {
+                          Navigator.pop(context);
+                          await _run(() => _api.deactivateFaceTemplate(
+                                widget.token,
+                                personId: person.id,
+                                templateId: template.id,
+                              ));
+                        },
+                        child: const Text('Nonaktifkan'),
+                      )
+                    : null,
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: personId,
-                decoration: const InputDecoration(labelText: 'Orang'),
-                items: _persons.map((item) => DropdownMenuItem(
-                  value: item.id,
-                  child: Text(item.displayName),
-                )).toList(),
-                onChanged: (value) => setDialogState(() => personId = value),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tambah')),
           ],
         ),
       ),
     );
-    if (result != true || vehicleId == null || personId == null) return;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
     try {
-      await _api.createAuthorization(widget.token, vehicleId!, personId!);
+      await action();
       await _reload();
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) _showMessage(error.message);
+    } catch (_) {
+      if (mounted) _showMessage('Operasi gagal');
     }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -196,10 +352,10 @@ class _AdminPageState extends State<AdminPage> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Administrasi Registrasi'),
+          title: Text('Admin · ${widget.displayName}'),
           actions: [
             IconButton(
               tooltip: 'Muat ulang',
@@ -212,83 +368,164 @@ class _AdminPageState extends State<AdminPage> {
               icon: const Icon(Icons.logout_rounded),
             ),
           ],
-          bottom: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.people_outline_rounded), text: 'Orang'),
-              Tab(icon: Icon(Icons.directions_car_outlined), text: 'Kendaraan'),
-              Tab(icon: Icon(Icons.verified_user_outlined), text: 'Otorisasi'),
-            ],
-          ),
-        ),
-        floatingActionButton: Builder(
-          builder: (context) {
-            final index = DefaultTabController.of(context).index;
-            return FloatingActionButton(
-              onPressed: index == 0
-                  ? _createPerson
-                  : index == 1
-                      ? _createVehicle
-                      : _createAuthorization,
-              tooltip: 'Tambah registrasi',
-              child: const Icon(Icons.add_rounded),
-            );
-          },
+          bottom: const TabBar(isScrollable: true, tabs: [
+            Tab(text: 'Ringkasan'),
+            Tab(text: 'Pemilik'),
+            Tab(text: 'Kendaraan'),
+            Tab(text: 'Petugas'),
+            Tab(text: 'Pemeriksaan'),
+            Tab(text: 'Log'),
+          ]),
         ),
         body: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? Center(child: Text(_error!))
-                : TabBarView(
-                    children: [
-                      _PersonList(
-                        persons: _persons,
-                        onDeactivate: (person) async {
-                          await _api.updatePerson(
-                            widget.token,
-                            person.id,
-                            {'status': 'inactive'},
-                          );
-                          await _reload();
-                        },
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(_error!, textAlign: TextAlign.center),
+                    ),
+                  )
+                : TabBarView(children: [
+                    _SummaryTab(stats: _stats, checks: _checks),
+                    _PersonsTab(
+                      persons: _persons,
+                      onEnroll: _enrollFace,
+                      onTemplates: _showTemplates,
+                      onDeactivate: (person) => _run(
+                        () => _api.updatePerson(
+                          widget.token,
+                          person.id,
+                          {'status': 'inactive'},
+                        ),
                       ),
-                      _VehicleList(
-                        vehicles: _vehicles,
-                        onDeactivate: (vehicle) async {
-                          await _api.updateVehicle(
-                            widget.token,
-                            vehicle.id,
-                            {'registration_status': 'inactive'},
-                          );
-                          await _reload();
-                        },
+                    ),
+                    _VehiclesTab(
+                      vehicles: _vehicles,
+                      onDeactivate: (vehicle) => _run(
+                        () => _api.updateVehicle(
+                          widget.token,
+                          vehicle.id,
+                          {'registration_status': 'inactive'},
+                        ),
                       ),
-                      _AuthorizationList(
-                        authorizations: _authorizations,
-                        onDeactivate: (authorization) async {
-                          await _api.updateAuthorization(
-                            widget.token,
-                            authorization.id,
-                            'inactive',
-                          );
-                          await _reload();
-                        },
+                    ),
+                    _OperatorsTab(
+                      operators: _operators,
+                      onToggle: (operator) => _run(
+                        () => _api.setOperatorStatus(
+                          widget.token,
+                          id: operator.id,
+                          isActive: !operator.isActive,
+                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                    _ChecksTab(checks: _checks),
+                    _AuditTab(logs: _logs),
+                  ]),
+        floatingActionButton: Builder(
+          builder: (context) {
+            final controller = DefaultTabController.of(context);
+            return AnimatedBuilder(
+              animation: controller,
+              builder: (context, _) {
+                final index = controller.index;
+                if (index == 0 || index == 4 || index == 5) {
+                  return const SizedBox.shrink();
+                }
+                return FloatingActionButton(
+                  onPressed: index == 1
+                      ? _createPerson
+                      : index == 2
+                          ? _createVehicle
+                          : _createOperator,
+                  tooltip: 'Tambah',
+                  child: const Icon(Icons.add_rounded),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class _PersonList extends StatelessWidget {
-  const _PersonList({required this.persons, required this.onDeactivate});
+class _SummaryTab extends StatelessWidget {
+  const _SummaryTab({required this.stats, required this.checks});
+
+  final StatsSummary stats;
+  final List<CheckRecord> checks;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = [
+      ('Pemilik', stats.persons, Icons.people_outline_rounded),
+      ('Kendaraan', stats.vehicles, Icons.directions_car_outlined),
+      ('Petugas aktif', stats.operators, Icons.badge_outlined),
+      ('Template aktif', stats.templates, Icons.face_outlined),
+      ('Pemeriksaan', stats.checks, Icons.fact_check_outlined),
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [for (final card in cards) _StatCard(card)],
+        ),
+        const SizedBox(height: 20),
+        Text('Pemeriksaan terbaru', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        _ChecksList(checks: checks.take(10).toList()),
+      ],
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard(this.data);
+
+  final (String, int, IconData) data;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 160,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(data.$3),
+              const SizedBox(height: 12),
+              Text('${data.$2}', style: Theme.of(context).textTheme.headlineSmall),
+              Text(data.$1),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PersonsTab extends StatelessWidget {
+  const _PersonsTab({
+    required this.persons,
+    required this.onEnroll,
+    required this.onTemplates,
+    required this.onDeactivate,
+  });
 
   final List<PersonRecord> persons;
+  final Future<void> Function(PersonRecord) onEnroll;
+  final Future<void> Function(PersonRecord) onTemplates;
   final Future<void> Function(PersonRecord) onDeactivate;
 
   @override
   Widget build(BuildContext context) {
-    if (persons.isEmpty) return const Center(child: Text('Belum ada data orang'));
+    if (persons.isEmpty) return const Center(child: Text('Belum ada pemilik'));
     return ListView.builder(
       itemCount: persons.length,
       itemBuilder: (context, index) {
@@ -296,21 +533,27 @@ class _PersonList extends StatelessWidget {
         return ListTile(
           title: Text(person.displayName),
           subtitle: Text('${person.campusReference} · ${person.status}'),
-          trailing: person.status == 'active'
-              ? IconButton(
-                  tooltip: 'Nonaktifkan',
-                  onPressed: () => onDeactivate(person),
-                  icon: const Icon(Icons.block_rounded),
-                )
-              : null,
+          onTap: () => onTemplates(person),
+          trailing: PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'enroll') onEnroll(person);
+              if (value == 'templates') onTemplates(person);
+              if (value == 'deactivate') onDeactivate(person);
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'enroll', child: Text('Daftarkan wajah')),
+              PopupMenuItem(value: 'templates', child: Text('Lihat template')),
+              PopupMenuItem(value: 'deactivate', child: Text('Nonaktifkan')),
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _VehicleList extends StatelessWidget {
-  const _VehicleList({required this.vehicles, required this.onDeactivate});
+class _VehiclesTab extends StatelessWidget {
+  const _VehiclesTab({required this.vehicles, required this.onDeactivate});
 
   final List<VehicleRecord> vehicles;
   final Future<void> Function(VehicleRecord) onDeactivate;
@@ -324,7 +567,11 @@ class _VehicleList extends StatelessWidget {
         final vehicle = vehicles[index];
         return ListTile(
           title: Text(vehicle.plateNumber),
-          subtitle: Text('${vehicle.vehicleType ?? 'tanpa jenis'} · ${vehicle.registrationStatus}'),
+          subtitle: Text(
+            '${vehicle.ownerName ?? '-'} · '
+            '${vehicle.vehicleType ?? 'tanpa jenis'} · '
+            '${vehicle.registrationStatus}',
+          ),
           trailing: vehicle.registrationStatus == 'active'
               ? IconButton(
                   tooltip: 'Nonaktifkan',
@@ -338,30 +585,86 @@ class _VehicleList extends StatelessWidget {
   }
 }
 
-class _AuthorizationList extends StatelessWidget {
-  const _AuthorizationList({required this.authorizations, required this.onDeactivate});
+class _OperatorsTab extends StatelessWidget {
+  const _OperatorsTab({required this.operators, required this.onToggle});
 
-  final List<AuthorizationRecord> authorizations;
-  final Future<void> Function(AuthorizationRecord) onDeactivate;
+  final List<OperatorRecord> operators;
+  final Future<void> Function(OperatorRecord) onToggle;
 
   @override
   Widget build(BuildContext context) {
-    if (authorizations.isEmpty) return const Center(child: Text('Belum ada otorisasi'));
+    if (operators.isEmpty) return const Center(child: Text('Belum ada petugas'));
     return ListView.builder(
-      itemCount: authorizations.length,
+      itemCount: operators.length,
       itemBuilder: (context, index) {
-        final authorization = authorizations[index];
+        final operator = operators[index];
+        return SwitchListTile(
+          title: Text(operator.displayName),
+          subtitle: Text(
+            '${operator.username} · ${operator.isActive ? 'aktif' : 'nonaktif'}',
+          ),
+          value: operator.isActive,
+          onChanged: (_) => onToggle(operator),
+        );
+      },
+    );
+  }
+}
+
+class _ChecksTab extends StatelessWidget {
+  const _ChecksTab({required this.checks});
+
+  final List<CheckRecord> checks;
+
+  @override
+  Widget build(BuildContext context) => _ChecksList(checks: checks);
+}
+
+class _ChecksList extends StatelessWidget {
+  const _ChecksList({required this.checks});
+
+  final List<CheckRecord> checks;
+
+  @override
+  Widget build(BuildContext context) {
+    if (checks.isEmpty) return const Center(child: Text('Belum ada pemeriksaan'));
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const ClampingScrollPhysics(),
+      itemCount: checks.length,
+      itemBuilder: (context, index) {
+        final check = checks[index];
+        final score = check.faceSimilarity;
         return ListTile(
-          title: Text(authorization.authorizationType),
-          subtitle: Text('Kendaraan ${authorization.vehicleId} · Orang ${authorization.personId}\n${authorization.status}'),
-          isThreeLine: true,
-          trailing: authorization.status == 'active'
-              ? IconButton(
-                  tooltip: 'Cabut otorisasi',
-                  onPressed: () => onDeactivate(authorization),
-                  icon: const Icon(Icons.link_off_rounded),
-                )
-              : null,
+          title: Text(check.plateNormalized),
+          subtitle: Text(
+            '${check.ownerName ?? '-'} · ${check.recommendation} · '
+            '${check.decision ?? 'belum diputuskan'}',
+          ),
+          trailing: Text(score == null ? '-' : score.toStringAsFixed(3)),
+        );
+      },
+    );
+  }
+}
+
+class _AuditTab extends StatelessWidget {
+  const _AuditTab({required this.logs});
+
+  final List<AuditRecord> logs;
+
+  @override
+  Widget build(BuildContext context) {
+    if (logs.isEmpty) return const Center(child: Text('Belum ada aktivitas'));
+    return ListView.builder(
+      itemCount: logs.length,
+      itemBuilder: (context, index) {
+        final log = logs[index];
+        return ListTile(
+          title: Text(log.action),
+          subtitle: Text(
+            '${log.actorUsername} · ${log.entityType} · ${log.createdAt}',
+          ),
         );
       },
     );

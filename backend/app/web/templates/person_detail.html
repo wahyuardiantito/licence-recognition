@@ -59,9 +59,9 @@
   </div>
   <div class="panel-body">
     <p class="panel-note">
-      Foto wajah tidak pernah disimpan. Pendaftaran template baru dilakukan lewat API
-      <code>POST /api/v1/admin/persons/{{ person.id }}/face-templates</code>
-      karena memerlukan embedding dari perangkat pemindaian.
+      Foto wajah tidak pernah disimpan. Pendaftaran template baru dilakukan melalui
+      aplikasi petugas di HP oleh admin. Embedding dibuat di perangkat dan hanya
+      vektor template yang dikirim ke backend.
     </p>
     {% if templates %}
     <div class="table-wrap">

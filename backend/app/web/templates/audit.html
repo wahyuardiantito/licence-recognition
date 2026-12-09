@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}Log Aktivitas{% endblock %}
+{% block topbar_title %}Log Aktivitas{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Log Aktivitas</h1>
+    <p>Riwayat aksi administratif dari aplikasi dan web admin.</p>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Filter</h2>
+      <p class="panel-sub">Persempit berdasarkan aksi atau jenis entitas.</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    <form class="form-grid" method="get" action="/admin/audit">
+      <label class="field">
+        <span>Aksi</span>
+        <input name="action" value="{{ filters.action }}" placeholder="person.create">
+      </label>
+      <label class="field">
+        <span>Jenis entitas</span>
+        <select name="entity_type">
+          <option value="" {{ 'selected' if not filters.entity_type else '' }}>Semua</option>
+          {% for value in ['person', 'vehicle', 'user', 'face_template', 'check'] %}
+          <option value="{{ value }}" {{ 'selected' if filters.entity_type == value else '' }}>{{ value }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Terapkan</button>
+        <a class="btn btn-ghost" href="/admin/audit">Reset</a>
+      </div>
+    </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Riwayat</h2>
+      <p class="panel-sub">Maksimal 200 aktivitas terbaru.</p>
+    </div>
+  </div>
+  {% if logs %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Entitas</th><th>Detail</th></tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="muted">{{ log.created_at | localtime }}</td>
+          <td>{{ log.actor_username }}</td>
+          <td><strong>{{ log.action }}</strong></td>
+          <td>{{ log.entity_type }}{% if log.entity_id %}<br><small class="muted">{{ log.entity_id }}</small>{% endif %}</td>
+          <td class="muted"><code>{{ log.metadata }}</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_state(
+      'Belum ada aktivitas',
+      'Aksi administratif dari aplikasi dan web akan tercatat di sini.',
+      None, None, 'i-inbox'
+  ) }}
+  {% endif %}
+</section>
+{% endblock %}

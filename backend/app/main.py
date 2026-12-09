@@ -4,10 +4,12 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.api.health import router as health_router
-from app.api.auth import bootstrap_admin, router as auth_router
+from app.api.admin import router as admin_router
+from app.api.auth import bootstrap_admin
+from app.api.auth import router as auth_router
 from app.api.face_templates import router as face_templates_router
 from app.api.gate import router as gate_router
+from app.api.health import router as health_router
 from app.api.registration import router as registration_router
 from app.core.database import initialize_database
 from app.web.routes import router as web_router
@@ -36,6 +38,7 @@ app.include_router(health_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(registration_router, prefix="/api/v1")
 app.include_router(face_templates_router, prefix="/api/v1")
+app.include_router(admin_router, prefix="/api/v1")
 app.include_router(gate_router, prefix="/api/v1")
 app.mount(
     "/admin/static",
