@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 class ServerUrlManager {
   static const _storageKey = 'server_url';
@@ -24,9 +25,12 @@ class ServerUrlManager {
   }
 
   static Future<bool> isUrlReachable(String url) async {
-    // This would typically test if the server is reachable
-    // We're just returning true for now since implementing this
-    // would be more complex and depends on network setup
-    return url.isNotEmpty && (url.startsWith('http://') || url.startsWith('https://'));
+    try {
+      final uri = Uri.parse(url.replaceAll('/api/v1', '/api/v1/health'));
+      final response = await http.get(uri).timeout(const Duration(seconds: 5));
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
   }
 }
