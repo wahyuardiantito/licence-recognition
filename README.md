@@ -13,8 +13,9 @@ mode pilot lokal.
 - Administrasi petugas serta data kendaraan yang menyimpan identitas pemilik
   dalam satu record pada mode pilot.
 - Deteksi kualitas wajah dengan Google ML Kit Face Detection.
-- Pembuatan embedding FaceNet dan perbandingan template wajah pemilik pada
-  mode pilot, dengan template dikaitkan langsung ke record kendaraan.
+- Pembuatan embedding FaceNet-512 (float, 160×160) dan perbandingan template
+  wajah pemilik pada mode pilot, dengan template dikaitkan langsung ke record
+  kendaraan.
 - Pencatatan keputusan izinkan atau tinjau, termasuk komentar petugas.
 
 ## Alur pemeriksaan
@@ -25,11 +26,11 @@ mode pilot lokal.
    pemeriksaan pada plat yang ingin dicek.
 4. Setelah pemeriksaan plat selesai, petugas dapat mengambil atau memilih foto
    wajah. Foto langsung dianalisis di layar pemeriksaan; pada mode pilot,
-   embedding FaceNet juga langsung dibandingkan dengan template pemilik.
+   embedding FaceNet-512 juga langsung dibandingkan dengan template pemilik.
 5. Hasil kendaraan/pemilik dan status wajah ditampilkan jika tersedia.
-6. Tombol **Izinkan** aktif otomatis jika plat berstatus aktif/cocok dan
-   pencocokan wajah berhasil. Keputusan ini dapat disimpan tanpa komentar
-   tambahan karena sistem mencatat alasan kecocokan otomatis.
+6. Tombol **Izinkan** aktif otomatis jika plat terdaftar dan wajah cocok dengan
+   template pemilik pada mode pilot. Jika skor wajah di bawah ambang atau
+   template belum tersedia, petugas dapat memilih **Tinjau**.
 7. Jika ada syarat yang belum terpenuhi, petugas dapat memilih **Tinjau**.
    Komentar yang diisi dapat disimpan sebagai keputusan tinjau atau digunakan
    untuk mengaktifkan **Izinkan** secara manual. Keputusan manual tetap dicatat
@@ -40,7 +41,7 @@ mode pilot lokal.
 | Mode | Login dan data | Pencocokan wajah |
 | --- | --- | --- |
 | Normal | Login dan pemeriksaan plat dilakukan melalui backend. | Aplikasi saat ini memeriksa kualitas wajah secara lokal. Pencocokan identitas memerlukan dukungan backend yang mengembalikan `face_match_status: match`. |
-| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | FaceNet membandingkan embedding yang sudah dikurangi rata-ratanya (centered cosine similarity) dengan template yang dikaitkan ke kendaraan di secure storage perangkat. Ambang awal adalah `0.75`. |
+| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | Embedding FaceNet-512 dibandingkan lokal dengan template pemilik memakai cosine similarity. Ambang awal `0.70` dan perlu dikalibrasi dengan foto uji. |
 
 Di administrasi pilot, pemilik tidak lagi dikelola pada tab terpisah. Form
 kendaraan memuat nomor plat, jenis/model kendaraan, referensi dan nama pemilik,
@@ -56,12 +57,22 @@ Respons API normal dapat menyertakan `owner_name`, `vehicle_type`, dan
 `vehicle_model` agar detail tersebut ditampilkan. Jika field tidak dikirim,
 detail ditampilkan sebagai belum tersedia.
 
-> **Catatan:** Ambang FaceNet `0.75` adalah nilai awal untuk uji pilot, bukan
-> ambang yang sudah dikalibrasi untuk penggunaan produksi. Skor dihitung setelah
-> mengurangi bias rata-rata pada output model yang nonnegatif, agar cosine
-> similarity mentah tidak menggelembungkan skor untuk wajah berbeda. Validasi
-> dengan data uji yang representatif sebelum mengandalkannya untuk keputusan
-> akses.
+> **Catatan model wajah:** Aplikasi memakai `facenet_512.tflite` (FaceNet-512,
+> bobot int8 *dynamic-range quantization* dengan input/output `float32`,
+> `[1,160,160,3]` → `[1,512]`). Yang penting, output model ini bertanda
+> (*signed*) dan bukan tensor `uint8`, sehingga cosine similarity dapat
+> membedakan wajah. Sebelum masuk ke model, wajah diselaraskan memakai landmark
+> mata, dipotong ke 160×160, lalu di-*prewhiten* (mean/std per gambar) dan
+> embedding hasilnya di-L2-normalize. Cosine similarity dipakai untuk
+> membandingkan template. Ambang awal `0.70` mengacu pada ambang cosine distance
+> DeepFace (`0.30`), sedangkan repo asal model memakai ambang cosine `0.30` untuk
+> pipeline prewhiten yang sama. Karena rentang skor bergantung pada preprocessing
+> dan data uji, ambang `0.70` **wajib dikalibrasi** dengan pasangan wajah cocok
+> dan tidak cocok yang representatif sebelum dipakai untuk keputusan akses.
+> Untuk kalibrasi, catat skor **Kemiripan wajah** pada log pemeriksaan untuk
+> pasangan foto orang yang sama dan orang yang berbeda, lalu pilih ambang yang
+> memisahkan kedua kelompok. Template dari model lama otomatis dianggap tidak
+> valid dan perlu didaftarkan ulang.
 
 ## Akun dan data demo mode pilot
 
@@ -75,7 +86,8 @@ Database pilot membuat akun serta data demo saat pertama kali dibuka:
 Data demo juga memuat kendaraan plat `B 1234 XYZ` dengan data pemilik
 `Pengguna Demo` pada record kendaraan yang sama. Untuk mengaktifkan pencocokan
 otomatis, admin pilot perlu mendaftarkan template wajah pemilik melalui menu
-kendaraan pada halaman administrasi.
+kendaraan pada halaman administrasi. Karena model wajah berganti, template yang
+dibuat dengan versi sebelumnya tidak dipakai dan perlu didaftarkan ulang.
 
 **Akun dan password tersebut hanya untuk demo lokal.** Jangan gunakan password
 demo atau penyimpanan akun pilot saat menerapkan sistem produksi. Database pilot
@@ -94,10 +106,18 @@ tidak lagi diperlukan.
 Model aplikasi berada di `assets/models/`:
 
 - `best.tflite` — model deteksi kendaraan/plat
-- `facenet.tflite` — model embedding wajah untuk mode pilot
+- `facenet_512.tflite` — model embedding wajah FaceNet-512 untuk mode pilot
 - `labels.txt` — label model deteksi
 
 Logo aplikasi berada di `assets/Lambang_Universitas_Negeri_Medan.png`.
+
+### Atribusi model FaceNet
+
+`facenet_512.tflite` diambil dari
+[`shubham0204/FaceRecognition_With_FaceNet_Android`](https://github.com/shubham0204/FaceRecognition_With_FaceNet_Android)
+dengan lisensi Apache-2.0. Model ini merupakan FaceNet-512 berbasis
+InceptionResnetV1 (DeepFace). Atribusi lisensi perlu dipertahankan saat
+mendistribusikan aplikasi.
 
 ## Menjalankan pemeriksaan proyek
 
@@ -158,10 +178,12 @@ lib/
     auth/                    Login normal dan penyimpanan sesi
     face/                    Pengambilan, deteksi, dan embedding wajah
     gate/                    API dan model pemeriksaan gerbang
-    pilot/                   Administrasi, SQLite, dan template pilot
+    pilot/                   Administrasi, SQLite, dan pemeriksaan pilot
     plate/                   Parsing teks plat
 test/
   plate_text_parser_test.dart Tes parser plat
+  pilot_face_match_policy_test.dart Tes kebijakan izin wajah pilot
+  pilot_face_similarity_test.dart Tes metrik cosine embedding wajah
 android_config/            Manifest dan konfigurasi Android untuk workflow
 .github/workflows/         Build APK otomatis
 ```

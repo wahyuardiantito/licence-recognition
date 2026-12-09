@@ -1,12 +1,11 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class PilotFaceTemplateStore {
-  static const modelId = 'facenet_inceptionresnetv1_160_uint8';
+  static const modelId = 'facenet512_inceptionresnetv1_160_float_io';
   static const modelVersion =
-      'sha256-2c2a5f007baf5015c23e2881ad0276f9974ad22a13859f4a642786ea73d2585f';
+      'sha256-4ff97d406893bc4aae2d922c28287045d58fa9fbcbfeb731b975fd2debbf1a80';
   static const embeddingDimension = 512;
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
@@ -73,41 +72,5 @@ class PilotFaceTemplateStore {
     if (!vehicleIds.contains(legacyOwnerId)) {
       await delete(legacyOwnerId);
     }
-  }
-
-  static double centeredCosineSimilarity(
-    List<double> left,
-    List<double> right,
-  ) {
-    if (left.length != embeddingDimension ||
-        right.length != embeddingDimension) {
-      throw ArgumentError('Face embedding dimensions do not match');
-    }
-
-    var leftMean = 0.0;
-    var rightMean = 0.0;
-    for (var index = 0; index < embeddingDimension; index++) {
-      leftMean += left[index];
-      rightMean += right[index];
-    }
-    leftMean /= embeddingDimension;
-    rightMean /= embeddingDimension;
-
-    var dot = 0.0;
-    var leftNorm = 0.0;
-    var rightNorm = 0.0;
-    for (var index = 0; index < embeddingDimension; index++) {
-      final centeredLeft = left[index] - leftMean;
-      final centeredRight = right[index] - rightMean;
-      dot += centeredLeft * centeredRight;
-      leftNorm += centeredLeft * centeredLeft;
-      rightNorm += centeredRight * centeredRight;
-    }
-
-    final denominator = math.sqrt(leftNorm) * math.sqrt(rightNorm);
-    if (denominator == 0) {
-      throw ArgumentError('Face embedding has no feature variation');
-    }
-    return (dot / denominator).clamp(-1.0, 1.0);
   }
 }

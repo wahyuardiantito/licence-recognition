@@ -16,6 +16,8 @@ import 'package:platrecognition/features/gate/gate_api.dart';
 import 'package:platrecognition/features/gate/gate_models.dart';
 import 'package:platrecognition/features/pilot/pilot_admin_page.dart';
 import 'package:platrecognition/features/pilot/pilot_database.dart';
+import 'package:platrecognition/features/pilot/pilot_face_match_policy.dart';
+import 'package:platrecognition/features/pilot/pilot_face_similarity.dart';
 import 'package:platrecognition/features/pilot/pilot_face_template_store.dart';
 import 'package:platrecognition/features/pilot/pilot_login_page.dart';
 import 'package:platrecognition/features/plate/plate_text_parser.dart';
@@ -267,6 +269,7 @@ class _LprHomePageState extends State<LprHomePage> {
       TextRecognizer(script: TextRecognitionScript.latin);
   final ImagePicker _picker = ImagePicker();
   final FaceDetectionService _faceDetectionService = FaceDetectionService();
+  final PilotFaceTemplateStore _faceTemplates = PilotFaceTemplateStore();
 
   File? _imageFile;
   int _origWidth = 0;
@@ -286,28 +289,34 @@ class _LprHomePageState extends State<LprHomePage> {
   double? _pilotFaceSimilarity;
   String _pilotFaceStatus = 'not_checked';
   String? _manualReviewReason;
-  bool _isComparingPilotFace = false;
   final GateApi _gateApi = GateApi();
-  final PilotFaceTemplateStore _faceTemplateStore = PilotFaceTemplateStore();
   String _statusMessage = 'Menyiapkan pemindai...';
 
   static const int inputSize = 640;
   static const double confThreshold = 0.45;
   static const double iouThreshold = 0.45;
-  static const double pilotFaceMatchThreshold = 0.75;
 
+  // FaceNet-512 cosine similarity threshold. DeepFace reports a cosine
+  // distance of 0.30 for this model, which corresponds to ~0.70 similarity.
+  // The preprocessing used here (prewhiten) differs from DeepFace's default,
+  // so re-calibrate with genuine/impostor pairs before production use.
+  static const double pilotFaceMatchThreshold = 0.70;
   bool get _plateMatches =>
       _gateResult?.registrationStatus == 'active' &&
       _gateResult?.overallStatus == 'match';
 
   bool get _faceMatches {
-    if (_isProcessingFace || _isComparingPilotFace) return false;
+    if (_isProcessingFace) return false;
     if (_faceResult?.isReady != true) return false;
     if (widget.isPilotMode) {
       return _faceResult?.embedding != null &&
           _pilotFaceStatus == 'match' &&
-          (_pilotFaceSimilarity ?? double.negativeInfinity) >=
-              pilotFaceMatchThreshold;
+          PilotFaceMatchPolicy.isAutomaticMatch(
+            modelValidated:
+                FaceDetectionService.supportsAutomaticIdentityMatching,
+            similarity: _pilotFaceSimilarity,
+            threshold: pilotFaceMatchThreshold,
+          );
     }
     return _gateResult?.faceMatchStatus == 'match';
   }
@@ -318,7 +327,6 @@ class _LprHomePageState extends State<LprHomePage> {
       _gateResult != null &&
       !_isCheckingGate &&
       !_isProcessingFace &&
-      !_isComparingPilotFace &&
       !_isSubmittingGateDecision &&
       (_canAllowAutomatically ||
           (_manualReviewReason?.trim().isNotEmpty ?? false));
@@ -374,7 +382,6 @@ class _LprHomePageState extends State<LprHomePage> {
     if (!_isModelReady ||
         _isProcessing ||
         _isProcessingFace ||
-        _isComparingPilotFace ||
         _isSubmittingGateDecision) {
       return;
     }
@@ -590,9 +597,7 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Future<void> _checkPlate(String plateText) async {
-    if (_isProcessingFace ||
-        _isComparingPilotFace ||
-        _isSubmittingGateDecision) {
+    if (_isProcessingFace || _isSubmittingGateDecision) {
       return;
     }
     setState(() {
@@ -642,7 +647,6 @@ class _LprHomePageState extends State<LprHomePage> {
           );
           _isCheckingGate = false;
         });
-        await _comparePilotFace();
         return;
       }
 
@@ -671,49 +675,77 @@ class _LprHomePageState extends State<LprHomePage> {
   }
 
   Future<void> _comparePilotFace() async {
-    final faceEmbedding = _faceResult?.embedding;
-    final plate = _gateResult?.plateNormalized;
-    if (!widget.isPilotMode || faceEmbedding == null || plate == null) return;
-    if (_gateResult?.registrationStatus != 'active') {
+    if (!widget.isPilotMode) return;
+
+    final embedding = _faceResult?.embedding;
+    if (_faceResult?.isReady != true || embedding == null) {
+      if (mounted) {
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'comparison_failed';
+        });
+      }
+      return;
+    }
+
+    final vehicle = _pilotVehicle;
+    if (vehicle == null) {
+      if (mounted) {
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'vehicle_unavailable';
+        });
+      }
+      return;
+    }
+    if (vehicle.status != 'active' || vehicle.ownerStatus != 'active') {
+      if (mounted) {
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'vehicle_not_authorized';
+        });
+      }
+      return;
+    }
+
+    List<double>? template;
+    try {
+      template = await _faceTemplates.read(vehicle.id);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'comparison_failed';
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (template == null) {
       setState(() {
         _pilotFaceSimilarity = null;
-        _pilotFaceStatus = 'vehicle_not_authorized';
+        _pilotFaceStatus = 'template_missing';
       });
       return;
     }
 
-    setState(() {
-      _isComparingPilotFace = true;
-      _pilotFaceSimilarity = null;
-      _pilotFaceStatus = 'comparing';
-    });
-
+    var similarity = 0.0;
     try {
-      final vehicle = await PilotDatabase.instance.getVehicleByPlate(plate);
-      if (vehicle == null) {
-        _pilotFaceStatus = 'vehicle_unavailable';
-      } else {
-        final enrolledEmbedding = await _faceTemplateStore.read(vehicle.id);
-        if (enrolledEmbedding == null) {
-          _pilotFaceStatus = 'template_missing';
-        } else {
-          final similarity = PilotFaceTemplateStore.centeredCosineSimilarity(
-            faceEmbedding,
-            enrolledEmbedding,
-          );
-          _pilotFaceSimilarity = similarity;
-          _pilotFaceStatus = similarity >= pilotFaceMatchThreshold
-              ? 'match'
-              : 'mismatch';
-        }
-      }
+      similarity = PilotFaceSimilarity.cosine(embedding, template);
     } catch (_) {
-      _pilotFaceStatus = 'comparison_failed';
-    } finally {
       if (mounted) {
-        setState(() => _isComparingPilotFace = false);
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'comparison_failed';
+        });
       }
+      return;
     }
+    setState(() {
+      _pilotFaceSimilarity = similarity;
+      _pilotFaceStatus =
+          similarity >= pilotFaceMatchThreshold ? 'match' : 'mismatch';
+    });
   }
 
   Future<void> _captureFace(ImageSource source) async {
@@ -721,7 +753,6 @@ class _LprHomePageState extends State<LprHomePage> {
         _isCheckingGate ||
         _isProcessing ||
         _isProcessingFace ||
-        _isComparingPilotFace ||
         _isSubmittingGateDecision) {
       return;
     }
@@ -754,11 +785,9 @@ class _LprHomePageState extends State<LprHomePage> {
       );
       if (!mounted) return;
 
-      setState(() {
-        _faceResult = result;
-        _isProcessingFace = false;
-      });
+      setState(() => _faceResult = result);
       await _comparePilotFace();
+      if (mounted) setState(() => _isProcessingFace = false);
     } on PlatformException {
       _showFaceCaptureFailure();
     } on Exception {
@@ -796,6 +825,8 @@ class _LprHomePageState extends State<LprHomePage> {
       'vehicle_not_authorized' => 'Lookup tidak menunjukkan kendaraan aktif dan terdaftar',
       'vehicle_unavailable' => 'Kendaraan aktif tidak ditemukan untuk plat ini',
       'comparison_failed' => 'Perbandingan wajah gagal; perlu tinjauan petugas',
+      'model_unverified' =>
+        'Pencocokan otomatis ditangguhkan: model wajah belum tervalidasi. Gunakan Tinjau.',
       'match' => 'Wajah cocok dengan template pemilik',
       'mismatch' => 'Wajah tidak cocok dengan template pemilik',
       'not_checked' => 'Belum ada perbandingan FaceNet',
@@ -887,7 +918,6 @@ class _LprHomePageState extends State<LprHomePage> {
     if (_gateResult == null ||
         _isCheckingGate ||
         _isProcessingFace ||
-        _isComparingPilotFace ||
         _isSubmittingGateDecision) {
       return;
     }
@@ -1465,7 +1495,7 @@ class _LprHomePageState extends State<LprHomePage> {
                                 ),
                               ),
                             ],
-                            if (_isProcessingFace || _isComparingPilotFace) ...[
+                            if (_isProcessingFace) ...[
                               const SizedBox(height: 10),
                               const LinearProgressIndicator(minHeight: 2),
                             ],
@@ -1477,7 +1507,6 @@ class _LprHomePageState extends State<LprHomePage> {
                                     onPressed: _isCheckingGate ||
                                             _isProcessing ||
                                             _isProcessingFace ||
-                                            _isComparingPilotFace ||
                                             _isSubmittingGateDecision
                                         ? null
                                         : () => _captureFace(ImageSource.camera),
@@ -1507,7 +1536,6 @@ class _LprHomePageState extends State<LprHomePage> {
                                   onPressed: _isCheckingGate ||
                                           _isProcessing ||
                                           _isProcessingFace ||
-                                          _isComparingPilotFace ||
                                           _isSubmittingGateDecision
                                       ? null
                                       : () => _captureFace(ImageSource.gallery),
@@ -1532,7 +1560,6 @@ class _LprHomePageState extends State<LprHomePage> {
                                     child: OutlinedButton.icon(
                                       onPressed: _isProcessingFace ||
                                               _isCheckingGate ||
-                                              _isComparingPilotFace ||
                                               _isSubmittingGateDecision
                                           ? null
                                           : _openGateReview,
@@ -1548,7 +1575,6 @@ class _LprHomePageState extends State<LprHomePage> {
                                       onPressed: _canAllowGateDecision &&
                                               !_isCheckingGate &&
                                               !_isProcessingFace &&
-                                              !_isComparingPilotFace &&
                                               !_isSubmittingGateDecision
                                           ? () => _recordGateDecision('allow')
                                           : null,

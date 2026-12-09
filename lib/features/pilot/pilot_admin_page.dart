@@ -98,6 +98,17 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
   }
 
   Future<void> _enrollVehicleFace(PilotVehicle vehicle) async {
+    if (!FaceDetectionService.supportsAutomaticIdentityMatching) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Pendaftaran template ditangguhkan sampai model wajah tervalidasi.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final consented = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -636,11 +647,17 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
                   ),
                 ),
                 PopupMenuItem(
+                  enabled:
+                      FaceDetectionService.supportsAutomaticIdentityMatching,
                   value: 'enroll',
                   child: ListTile(
                     leading: const Icon(Icons.face_retouching_natural),
                     title: Text(
-                      enrolled ? 'Daftarkan ulang wajah' : 'Daftarkan wajah',
+                      FaceDetectionService.supportsAutomaticIdentityMatching
+                          ? enrolled
+                              ? 'Daftarkan ulang wajah'
+                              : 'Daftarkan wajah'
+                          : 'Pendaftaran wajah ditangguhkan',
                     ),
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -692,8 +709,11 @@ class _PilotAdminPageState extends State<PilotAdminPage> {
         final check = _checks[index];
         final allowed = check.decision == 'allow';
         final faceSummary = check.faceSimilarity == null
-            ? 'FaceNet: ${check.faceMatchStatus}'
-            : 'Kesamaan terpusat ${check.faceSimilarity!.toStringAsFixed(3)} · tinjauan manual';
+            ? check.faceMatchStatus == 'model_unverified'
+                ? 'FaceNet belum tervalidasi · tinjauan manual'
+                : 'FaceNet: ${check.faceMatchStatus}'
+            : 'Kemiripan wajah ${check.faceSimilarity!.toStringAsFixed(3)} · '
+                '${check.faceMatchStatus == 'match' ? 'cocok' : 'tidak cocok'}';
         return Card(
           child: ListTile(
             leading: CircleAvatar(
