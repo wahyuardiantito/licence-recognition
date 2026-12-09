@@ -85,6 +85,35 @@ class GateApi {
     return GateCheckResult.fromJson(body);
   }
 
+  Future<GateCheckResult> matchFace({
+    required String token,
+    required String checkId,
+    required List<double> embedding,
+    required String modelVersion,
+    required String preprocessingVersion,
+  }) async {
+    final response = await _client
+        .post(
+          Uri.parse('${AppConfig.baseUrl}/gate/checks/$checkId/face-match'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'embedding': embedding,
+            'model_version': modelVersion,
+            'preprocessing_version': preprocessingVersion,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode != 200) {
+      throw ApiException(_detailMessage(body));
+    }
+    return GateCheckResult.fromJson(body);
+  }
+
   Future<GateDecisionResult> recordDecision({
     required String token,
     required String checkId,

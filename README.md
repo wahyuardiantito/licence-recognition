@@ -40,8 +40,8 @@ mode pilot lokal.
 
 | Mode | Login dan data | Pencocokan wajah |
 | --- | --- | --- |
-| Normal | Login dan pemeriksaan plat dilakukan melalui backend. | Aplikasi saat ini memeriksa kualitas wajah secara lokal. Pencocokan identitas memerlukan dukungan backend yang mengembalikan `face_match_status: match`. |
-| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | Embedding FaceNet-512 dibandingkan lokal dengan template pemilik memakai cosine similarity. Ambang awal `0.70` dan perlu dikalibrasi dengan foto uji. |
+| Normal | Login dan data registrasi melalui backend. | Aplikasi membuat embedding FaceNet-512 dengan pipeline yang sama seperti pilot, lalu backend membandingkannya dengan template pemilik memakai cosine similarity dan ambang `0.70`. Foto wajah tidak disimpan. |
+| Pilot | Login dan data kendaraan beserta identitas pemiliknya disimpan lokal dalam satu record SQLite. | Embedding FaceNet-512 dibandingkan lokal dengan template pemilik memakai cosine similarity. Ambang `0.70`. |
 
 Di administrasi pilot, pemilik tidak lagi dikelola pada tab terpisah. Form
 kendaraan memuat nomor plat, jenis/model kendaraan, referensi dan nama pemilik,
@@ -50,8 +50,7 @@ pemilik yang relasinya jelas. Template wajah lama yang relasinya jelas
 dipindahkan ke setiap record kendaraan terkait dan key lama baru dihapus
 setelah semua salinan berhasil. Relasi lama yang ambigu tidak dipilih otomatis;
 kendaraan tersebut perlu dilengkapi atau ditinjau admin sebelum dianggap
-terdaftar. Mode normal tidak diubah karena model data dan backend-nya berada di
-luar repository ini.
+terdaftar. Backend mode normal berada di folder `backend/`.
 
 Respons API normal dapat menyertakan `owner_name`, `vehicle_type`, dan
 `vehicle_model` agar detail tersebut ditampilkan. Jika field tidak dikirim,
@@ -129,6 +128,15 @@ flutter analyze
 flutter test
 ```
 
+## Backend lokal
+
+Backend FastAPI/SQLite berada di `backend/`. Tersedia health check, login token,
+pengelolaan petugas, registrasi pemilik/kendaraan, template wajah pemilik,
+pemeriksaan gerbang dengan rekomendasi otomatis dan keputusan petugas, serta web
+admin di `http://localhost:8000/admin` untuk memantau dan mengelola data. Audit
+log belum tersedia. Petunjuk instalasi dan menjalankan backend di Windows/Android
+terdapat di [`backend/README.md`](backend/README.md).
+
 Mode normal memerlukan backend yang dapat dijangkau. Konfigurasi default API
 adalah `http://10.0.2.2:8000/api/v1`, yaitu alamat host dari Android Emulator.
 Untuk mengubah URL API atau ID gerbang, berikan Dart defines saat menjalankan
@@ -145,7 +153,8 @@ lokal, siapkan terlebih dahulu platform Android Flutter.
 
 API normal yang digunakan aplikasi mencakup login (`POST /auth/token`),
 verifikasi sesi (`GET /auth/me`), pemeriksaan gerbang (`POST /gate/checks`),
-dan pencatatan keputusan (`POST /gate/checks/{check_id}/decision`). Workflow
+pencocokan wajah (`POST /gate/checks/{check_id}/face-match`), dan pencatatan
+keputusan (`POST /gate/checks/{check_id}/decision`). Workflow
 GitHub saat ini membangun dengan konfigurasi default; jika backend berada di
 alamat lain, teruskan Dart defines tersebut pada langkah build workflow.
 

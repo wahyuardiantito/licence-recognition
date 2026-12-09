@@ -11,6 +11,10 @@ class GateCheckResult {
     this.ownerName,
     this.vehicleType,
     this.vehicleModel,
+    this.recommendation,
+    this.reasonCode,
+    this.faceSimilarity,
+    this.matchThreshold,
   });
 
   factory GateCheckResult.fromJson(Map<String, dynamic> json) {
@@ -26,6 +30,10 @@ class GateCheckResult {
       ownerName: json['owner_name'] as String?,
       vehicleType: json['vehicle_type'] as String?,
       vehicleModel: json['vehicle_model'] as String?,
+      recommendation: json['recommendation'] as String?,
+      reasonCode: json['reason_code'] as String?,
+      faceSimilarity: (json['face_similarity'] as num?)?.toDouble(),
+      matchThreshold: (json['match_threshold'] as num?)?.toDouble(),
     );
   }
 
@@ -40,6 +48,10 @@ class GateCheckResult {
   final String? ownerName;
   final String? vehicleType;
   final String? vehicleModel;
+  final String? recommendation;
+  final String? reasonCode;
+  final double? faceSimilarity;
+  final double? matchThreshold;
 }
 
 class GateDecisionResult {

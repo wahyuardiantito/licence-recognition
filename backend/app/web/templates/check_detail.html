@@ -1,0 +1,29 @@
+﻿{% extends "base.html" %}
+{% block title %}Detail pemeriksaan{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Detail pemeriksaan</h1>
+    <p><a href="/admin/checks">Kembali ke daftar pemeriksaan</a></p>
+  </div>
+</header>
+
+<section class="panel">
+  <dl class="detail-grid">
+    <div><dt>Waktu</dt><dd>{{ check.created_at | localtime }}</dd></div>
+    <div><dt>Plat</dt><dd>{{ check.plate_normalized or '—' }}</dd></div>
+    <div><dt>Pemilik</dt><dd>{{ check.owner_name or '—' }}{% if check.campus_reference %} · {{ check.campus_reference }}{% endif %}</dd></div>
+    <div><dt>Kendaraan</dt><dd>{{ check.vehicle_type or '—' }}{% if check.vehicle_model %} · {{ check.vehicle_model }}{% endif %}</dd></div>
+    <div><dt>Petugas</dt><dd>{{ check.operator_name }}</dd></div>
+    <div><dt>Gerbang</dt><dd>{{ check.gate_id }}</dd></div>
+    <div><dt>Status registrasi</dt><dd><span class="pill {{ check.registration_status }}">{{ check.registration_status }}</span></dd></div>
+    <div><dt>Status wajah</dt><dd><span class="pill {{ check.face_status }}">{{ check.face_status }}</span></dd></div>
+    <div><dt>Skor wajah</dt><dd>{{ '%.3f'|format(check.face_similarity) if check.face_similarity is not none else '—' }}</dd></div>
+    <div><dt>Ambang</dt><dd>{{ '%.2f'|format(check.match_threshold) if check.match_threshold is not none else '—' }}</dd></div>
+    <div><dt>Model</dt><dd>{{ check.model_version or '—' }} · {{ check.preprocessing_version or '—' }}</dd></div>
+    <div><dt>Rekomendasi</dt><dd><span class="pill {{ check.recommendation }}">{{ check.recommendation }}</span> {{ check.reason_code }}</dd></div>
+    <div><dt>Keputusan</dt><dd>{% if check.decision %}<span class="pill {{ check.decision }}">{{ check.decision }}</span>{% else %}<span class="muted">belum ada</span>{% endif %}</dd></div>
+    <div><dt>Alasan keputusan</dt><dd>{{ check.decision_reason or '—' }}</dd></div>
+  </dl>
+</section>
+{% endblock %}

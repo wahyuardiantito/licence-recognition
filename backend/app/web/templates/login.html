@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk Admin · Identifikasi Kendaraan</title>
+  <link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body class="login-body">
+  <form class="login-card" method="post" action="/admin/login">
+    <div class="brand">
+      <span class="brand-mark">IK</span>
+      <div>
+        <strong>Sistem Identifikasi</strong>
+        <small>Administrasi backend</small>
+      </div>
+    </div>
+    <h1>Masuk admin</h1>
+    {% if error %}<p class="alert error">Username atau password tidak valid, atau akun bukan admin.</p>{% endif %}
+    <label>Username<input name="username" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary" type="submit">Masuk</button>
+    <p class="fineprint">Halaman ini hanya untuk admin registrasi.</p>
+  </form>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Admin{% endblock %} · Identifikasi Kendaraan</title>
+  <link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">IK</span>
+        <div>
+          <strong>Sistem Identifikasi</strong>
+          <small>Administrasi backend</small>
+        </div>
+      </div>
+      <nav>
+        <a href="/admin" class="{{ 'active' if active == 'dashboard' else '' }}">Ringkasan</a>
+        <a href="/admin/checks" class="{{ 'active' if active == 'checks' else '' }}">Pemeriksaan</a>
+        <a href="/admin/persons" class="{{ 'active' if active == 'persons' else '' }}">Pemilik</a>
+        <a href="/admin/vehicles" class="{{ 'active' if active == 'vehicles' else '' }}">Kendaraan</a>
+        <a href="/admin/operators" class="{{ 'active' if active == 'operators' else '' }}">Petugas</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="who">
+          <strong>{{ user.display_name }}</strong>
+          <small>{{ user.username }}</small>
+        </div>
+        <form method="post" action="/admin/logout">
+          <button class="link">Keluar</button>
+        </form>
+      </div>
+    </aside>
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

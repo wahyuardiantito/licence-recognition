@@ -1,0 +1,50 @@
+﻿{% extends "base.html" %}
+{% block title %}Ringkasan{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Ringkasan</h1>
+    <p>Status data registrasi dan pemeriksaan terbaru.</p>
+  </div>
+</header>
+
+<section class="cards">
+  <div class="card"><span>Pemilik</span><strong>{{ stats.persons }}</strong></div>
+  <div class="card"><span>Kendaraan</span><strong>{{ stats.vehicles }}</strong></div>
+  <div class="card"><span>Template wajah aktif</span><strong>{{ stats.templates }}</strong></div>
+  <div class="card"><span>Pemeriksaan</span><strong>{{ stats.checks }}</strong></div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Pemeriksaan terbaru</h2>
+    <a class="table-link" href="/admin/checks">Lihat semua</a>
+  </div>
+  {% if checks %}
+  <table>
+    <thead>
+      <tr>
+        <th>Waktu</th><th>Plat</th><th>Pemilik</th><th>Petugas</th>
+        <th>Rekomendasi</th><th>Skor wajah</th><th>Keputusan</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for check in checks %}
+      <tr>
+        <td class="muted">{{ check.created_at | localtime }}</td>
+        <td><strong>{{ check.plate_normalized or '—' }}</strong></td>
+        <td>{{ check.owner_name or '—' }}</td>
+        <td>{{ check.operator }}</td>
+        <td><span class="pill {{ check.recommendation }}">{{ check.recommendation }}</span></td>
+        <td>{{ '%.3f'|format(check.face_similarity) if check.face_similarity is not none else '—' }}</td>
+        <td>{% if check.decision %}<span class="pill {{ check.decision }}">{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
+        <td><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Belum ada pemeriksaan.</p>
+  {% endif %}
+</section>
+{% endblock %}

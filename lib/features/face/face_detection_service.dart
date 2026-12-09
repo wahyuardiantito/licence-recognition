@@ -28,6 +28,8 @@ class FaceDetectionService {
   static const bool supportsAutomaticIdentityMatching = true;
 
   static const String modelAsset = 'assets/models/facenet_512.tflite';
+  static const String modelVersion = 'facenet-512-v1';
+  static const String preprocessingVersion = 'prewhiten-v1';
   static const int inputSize = 160;
   static const int embeddingDimension = 512;
 

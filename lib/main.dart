@@ -302,8 +302,7 @@ class _LprHomePageState extends State<LprHomePage> {
   // so re-calibrate with genuine/impostor pairs before production use.
   static const double pilotFaceMatchThreshold = 0.70;
   bool get _plateMatches =>
-      _gateResult?.registrationStatus == 'active' &&
-      _gateResult?.overallStatus == 'match';
+      _gateResult?.registrationStatus == 'active';
 
   bool get _faceMatches {
     if (_isProcessingFace) return false;
@@ -318,7 +317,9 @@ class _LprHomePageState extends State<LprHomePage> {
             threshold: pilotFaceMatchThreshold,
           );
     }
-    return _gateResult?.faceMatchStatus == 'match';
+    // Normal mode trusts the backend recommendation, which uses the same
+    // FaceNet-512 prewhiten pipeline, cosine similarity, and threshold.
+    return _gateResult?.recommendation == 'allow';
   }
 
   bool get _canAllowAutomatically => _plateMatches && _faceMatches;
@@ -674,15 +675,67 @@ class _LprHomePageState extends State<LprHomePage> {
     }
   }
 
-  Future<void> _comparePilotFace() async {
-    if (!widget.isPilotMode) return;
-
+  Future<void> _compareFace() async {
     final embedding = _faceResult?.embedding;
     if (_faceResult?.isReady != true || embedding == null) {
       if (mounted) {
         setState(() {
           _pilotFaceSimilarity = null;
           _pilotFaceStatus = 'comparison_failed';
+        });
+      }
+      return;
+    }
+
+    if (!widget.isPilotMode) {
+      final check = _gateResult;
+      if (check == null) {
+        if (mounted) {
+          setState(() {
+            _pilotFaceSimilarity = null;
+            _pilotFaceStatus = 'vehicle_unavailable';
+          });
+        }
+        return;
+      }
+
+      setState(() {
+        _pilotFaceSimilarity = null;
+        _pilotFaceStatus = 'comparing';
+      });
+      try {
+        final result = await _gateApi.matchFace(
+          token: widget.token,
+          checkId: check.checkId,
+          embedding: embedding,
+          modelVersion: FaceDetectionService.modelVersion,
+          preprocessingVersion: FaceDetectionService.preprocessingVersion,
+        );
+        if (!mounted) return;
+        setState(() {
+          _gateResult = result;
+          _pilotFaceSimilarity = result.faceSimilarity;
+          _pilotFaceStatus = switch (result.faceMatchStatus) {
+            'match' => 'match',
+            'no_match' => 'mismatch',
+            'no_template' => 'template_missing',
+            'no_compatible_template' => 'model_mismatch',
+            _ => 'comparison_failed',
+          };
+        });
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'comparison_failed';
+          _gateError = error.message;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _pilotFaceSimilarity = null;
+          _pilotFaceStatus = 'comparison_failed';
+          _gateError = 'Pencocokan wajah tidak dapat dihubungi ke server';
         });
       }
       return;
@@ -781,12 +834,12 @@ class _LprHomePageState extends State<LprHomePage> {
 
       final result = await _faceDetectionService.analyze(
         File(picked.path),
-        generateEmbedding: widget.isPilotMode,
+        generateEmbedding: true,
       );
       if (!mounted) return;
 
       setState(() => _faceResult = result);
-      await _comparePilotFace();
+      await _compareFace();
       if (mounted) setState(() => _isProcessingFace = false);
     } on PlatformException {
       _showFaceCaptureFailure();
@@ -821,6 +874,7 @@ class _LprHomePageState extends State<LprHomePage> {
     return switch (status) {
       'comparing' => 'Membandingkan dengan template pemilik...',
       'template_missing' => 'Template wajah pemilik belum didaftarkan',
+      'model_mismatch' => 'Template wajah memakai versi model yang berbeda',
       'owner_unlinked' => 'Kendaraan belum terhubung ke data pemilik',
       'vehicle_not_authorized' => 'Lookup tidak menunjukkan kendaraan aktif dan terdaftar',
       'vehicle_unavailable' => 'Kendaraan aktif tidak ditemukan untuk plat ini',
@@ -1483,13 +1537,11 @@ class _LprHomePageState extends State<LprHomePage> {
                             if (_faceResult != null) ...[
                               const SizedBox(height: 6),
                               Text(
-                                widget.isPilotMode
-                                    ? _pilotFaceSimilarity == null
-                                        ? _pilotFaceStatusMessage(
-                                            _pilotFaceStatus,
-                                          )
-                                        : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}'
-                                    : 'Pemindaian lokal memeriksa kualitas wajah; pencocokan identitas memerlukan hasil dari server.',
+                                _pilotFaceSimilarity == null
+                                    ? _pilotFaceStatusMessage(
+                                        _pilotFaceStatus,
+                                      )
+                                    : 'FaceNet ${_pilotFaceStatus == 'match' ? 'cocok' : 'tidak cocok'} · skor ${_pilotFaceSimilarity!.toStringAsFixed(3)} · ambang ${pilotFaceMatchThreshold.toStringAsFixed(2)}',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: colorScheme.onSurfaceVariant,
                                 ),
