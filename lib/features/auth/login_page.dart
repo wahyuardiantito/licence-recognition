@@ -155,7 +155,7 @@ class _LoginPageState extends State<LoginPage> {
   Future<bool> _testServerUrl(String url) async {
     try {
       final uri = Uri.parse(url.replaceAll('/api/v1', '/api/v1/health'));
-      final response = await http.get(uri, timeout: const Duration(seconds: 5));
+      final response = await http.get(uri).timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (e) {
       return false;
