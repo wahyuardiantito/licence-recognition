@@ -1,0 +1,31 @@
+{# Komponen UI yang dipakai berulang di halaman admin. #}
+
+{% macro alert(kind, text) -%}
+<div class="alert alert-{{ kind }}" role="{{ 'alert' if kind in ('error', 'warning') else 'status' }}">
+  <svg class="icon" aria-hidden="true"><use href="#{{ 'i-alert' if kind in ('error', 'warning') else 'i-check' }}"></use></svg>
+  <span class="alert-text">{{ text }}</span>
+  <button class="alert-close" type="button" aria-label="Tutup">&times;</button>
+</div>
+{%- endmacro %}
+
+{% macro empty_state(title, text, href=None, cta=None, icon='i-inbox') -%}
+<div class="empty">
+  <span class="empty-icon" aria-hidden="true"><svg class="icon"><use href="#{{ icon }}"></use></svg></span>
+  <p class="empty-title">{{ title }}</p>
+  {% if text %}<p class="empty-text">{{ text }}</p>{% endif %}
+  {% if href and cta %}<a class="btn btn-secondary btn-sm" href="{{ href }}">{{ cta }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro breadcrumb(items) -%}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  {% for label, href in items %}
+    {% if not loop.last and href %}
+      <a href="{{ href }}">{{ label }}</a>
+      <span class="sep" aria-hidden="true">/</span>
+    {% else %}
+      <span aria-current="page">{{ label }}</span>
+    {% endif %}
+  {% endfor %}
+</nav>
+{%- endmacro %}

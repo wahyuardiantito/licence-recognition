@@ -3,39 +3,125 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
   <title>{% block title %}Admin{% endblock %} · Identifikasi Kendaraan</title>
   <link rel="stylesheet" href="/admin/static/admin.css">
 </head>
 <body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17h14M4 17l1.5-5.5A2 2 0 0 1 7.4 10h9.2a2 2 0 0 1 1.9 1.5L20 17"/><path d="M6 17v3M18 17v3"/><circle cx="7.5" cy="17" r="1.3"/><circle cx="16.5" cy="17" r="1.3"/></symbol>
+    <symbol id="i-badge" viewBox="0 0 24 24"><circle cx="12" cy="9" r="4.5"/><path d="M8.5 13.2 7 21l5-2.6L17 21l-1.5-7.8"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.6 20h18.8L12 3Z"/><path d="M12 9v5M12 17.2v.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.8 4.4 4.4L19 6.4"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 12h4.5l2 3h5l2-3H21"/><path d="M5.6 5h12.8l2.6 7v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5l2.6-7Z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
   <div class="shell">
-    <aside class="sidebar">
-      <div class="brand">
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
+      <div class="sidebar-brand">
         <span class="brand-mark">IK</span>
-        <div>
+        <div class="brand-text">
           <strong>Sistem Identifikasi</strong>
           <small>Administrasi backend</small>
         </div>
       </div>
-      <nav>
-        <a href="/admin" class="{{ 'active' if active == 'dashboard' else '' }}">Ringkasan</a>
-        <a href="/admin/checks" class="{{ 'active' if active == 'checks' else '' }}">Pemeriksaan</a>
-        <a href="/admin/persons" class="{{ 'active' if active == 'persons' else '' }}">Pemilik</a>
-        <a href="/admin/vehicles" class="{{ 'active' if active == 'vehicles' else '' }}">Kendaraan</a>
-        <a href="/admin/operators" class="{{ 'active' if active == 'operators' else '' }}">Petugas</a>
+
+      <nav class="nav">
+        <a class="nav-link {{ 'is-active' if active == 'dashboard' else '' }}" href="/admin" {{ 'aria-current=page' if active == 'dashboard' else '' }}>
+          <svg class="icon"><use href="#i-grid"></use></svg><span>Ringkasan</span>
+        </a>
+        <a class="nav-link {{ 'is-active' if active == 'checks' else '' }}" href="/admin/checks" {{ 'aria-current=page' if active == 'checks' else '' }}>
+          <svg class="icon"><use href="#i-scan"></use></svg><span>Pemeriksaan</span>
+        </a>
+        <a class="nav-link {{ 'is-active' if active == 'persons' else '' }}" href="/admin/persons" {{ 'aria-current=page' if active == 'persons' else '' }}>
+          <svg class="icon"><use href="#i-users"></use></svg><span>Pemilik</span>
+        </a>
+        <a class="nav-link {{ 'is-active' if active == 'vehicles' else '' }}" href="/admin/vehicles" {{ 'aria-current=page' if active == 'vehicles' else '' }}>
+          <svg class="icon"><use href="#i-car"></use></svg><span>Kendaraan</span>
+        </a>
+        <a class="nav-link {{ 'is-active' if active == 'operators' else '' }}" href="/admin/operators" {{ 'aria-current=page' if active == 'operators' else '' }}>
+          <svg class="icon"><use href="#i-badge"></use></svg><span>Petugas</span>
+        </a>
       </nav>
+
       <div class="sidebar-footer">
-        <div class="who">
-          <strong>{{ user.display_name }}</strong>
-          <small>{{ user.username }}</small>
+        <div class="user-chip">
+          <span class="avatar" aria-hidden="true">{{ user.display_name[:1] | upper }}</span>
+          <div class="who">
+            <strong>{{ user.display_name }}</strong>
+            <small>{{ user.username }}</small>
+          </div>
         </div>
         <form method="post" action="/admin/logout">
-          <button class="link">Keluar</button>
+          <button class="btn btn-ghost btn-sm btn-block" type="submit">Keluar</button>
         </form>
       </div>
     </aside>
-    <main class="content">
-      {% block content %}{% endblock %}
-    </main>
+
+    <div class="scrim" id="scrim" hidden></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="nav-toggle" type="button" id="navToggle" aria-controls="sidebar" aria-expanded="false" aria-label="Buka menu">
+          <svg class="icon"><use href="#i-menu"></use></svg>
+        </button>
+        <span class="topbar-title">{% block topbar_title %}Admin{% endblock %}</span>
+      </header>
+
+      <main class="content">
+        {% block breadcrumb %}{% endblock %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
   </div>
+
+  <script>
+    (function () {
+      var sidebar = document.getElementById('sidebar');
+      var toggle = document.getElementById('navToggle');
+      var scrim = document.getElementById('scrim');
+
+      function setMenu(open) {
+        if (!sidebar || !toggle || !scrim) return;
+        sidebar.classList.toggle('open', open);
+        scrim.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.setAttribute('aria-label', open ? 'Tutup menu' : 'Buka menu');
+      }
+
+      if (toggle) toggle.addEventListener('click', function () {
+        setMenu(!sidebar.classList.contains('open'));
+      });
+      if (scrim) scrim.addEventListener('click', function () { setMenu(false); });
+      window.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') setMenu(false);
+      });
+
+      // Tutup notifikasi saat tombol close diklik.
+      document.querySelectorAll('.alert-close').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var alert = button.closest('.alert');
+          if (alert) alert.remove();
+        });
+      });
+
+      // Cegah submit ganda: nonaktifkan tombol saat formulir dikirim.
+      document.querySelectorAll('form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+          var button = form.querySelector('button[type="submit"]');
+          if (!button || button.dataset.noBusy !== undefined) return;
+          setTimeout(function () {
+            button.classList.add('is-busy');
+            button.disabled = true;
+          }, 0);
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

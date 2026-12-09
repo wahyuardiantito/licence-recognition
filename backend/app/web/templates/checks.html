@@ -1,5 +1,7 @@
 ﻿{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
 {% block title %}Pemeriksaan{% endblock %}
+{% block topbar_title %}Pemeriksaan{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
@@ -9,58 +11,86 @@
 </header>
 
 <section class="panel">
-  <div class="panel-head"><h2>Filter</h2></div>
-  <form class="inline-form" method="get" action="/admin/checks">
-    <label>Plat<input name="plate" value="{{ filters.plate }}" placeholder="B 1234 XYZ"></label>
-    <label>Rekomendasi
-      <select name="recommendation">
-        <option value="" {{ 'selected' if not filters.recommendation else '' }}>Semua</option>
-        <option value="allow" {{ 'selected' if filters.recommendation == 'allow' else '' }}>allow</option>
-        <option value="review" {{ 'selected' if filters.recommendation == 'review' else '' }}>review</option>
-      </select>
-    </label>
-    <label>Keputusan
-      <select name="decision">
-        <option value="" {{ 'selected' if not filters.decision else '' }}>Semua</option>
-        <option value="pending" {{ 'selected' if filters.decision == 'pending' else '' }}>Belum diputuskan</option>
-        <option value="allow" {{ 'selected' if filters.decision == 'allow' else '' }}>allow</option>
-        <option value="review" {{ 'selected' if filters.decision == 'review' else '' }}>review</option>
-      </select>
-    </label>
-    <button class="primary" type="submit">Terapkan</button>
-  </form>
+  <div class="panel-head">
+    <div>
+      <h2>Filter</h2>
+      <p class="panel-sub">Persempit riwayat berdasarkan plat, rekomendasi, atau keputusan.</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    <form class="form-grid" method="get" action="/admin/checks">
+      <label class="field">
+        <span>Plat</span>
+        <input name="plate" value="{{ filters.plate }}" placeholder="B 1234 XYZ">
+      </label>
+      <label class="field">
+        <span>Rekomendasi</span>
+        <select name="recommendation">
+          <option value="" {{ 'selected' if not filters.recommendation else '' }}>Semua</option>
+          <option value="allow" {{ 'selected' if filters.recommendation == 'allow' else '' }}>allow</option>
+          <option value="review" {{ 'selected' if filters.recommendation == 'review' else '' }}>review</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Keputusan</span>
+        <select name="decision">
+          <option value="" {{ 'selected' if not filters.decision else '' }}>Semua</option>
+          <option value="pending" {{ 'selected' if filters.decision == 'pending' else '' }}>Belum diputuskan</option>
+          <option value="allow" {{ 'selected' if filters.decision == 'allow' else '' }}>allow</option>
+          <option value="review" {{ 'selected' if filters.decision == 'review' else '' }}>review</option>
+        </select>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Terapkan</button>
+        <a class="btn btn-ghost" href="/admin/checks">Reset</a>
+      </div>
+    </form>
+  </div>
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Daftar pemeriksaan (maks. 200 terbaru)</h2></div>
+  <div class="panel-head">
+    <div>
+      <h2>Daftar pemeriksaan</h2>
+      <p class="panel-sub">Maksimal 200 pemeriksaan terbaru.</p>
+    </div>
+  </div>
   {% if checks %}
-  <table>
-    <thead>
-      <tr>
-        <th>Waktu</th><th>Plat</th><th>Pemilik</th><th>Petugas</th>
-        <th>Registrasi</th><th>Wajah</th><th>Skor</th>
-        <th>Rekomendasi</th><th>Keputusan</th><th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for check in checks %}
-      <tr>
-        <td class="muted">{{ check.created_at | localtime }}</td>
-        <td><strong>{{ check.plate_normalized or '—' }}</strong></td>
-        <td>{{ check.owner_name or '—' }}</td>
-        <td>{{ check.operator }}</td>
-        <td><span class="pill {{ check.registration_status }}">{{ check.registration_status }}</span></td>
-        <td><span class="pill {{ check.face_status }}">{{ check.face_status }}</span></td>
-        <td>{{ '%.3f'|format(check.face_similarity) if check.face_similarity is not none else '—' }}</td>
-        <td><span class="pill {{ check.recommendation }}">{{ check.recommendation }}</span></td>
-        <td>{% if check.decision %}<span class="pill {{ check.decision }}">{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
-        <td><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Waktu</th><th>Plat</th><th>Pemilik</th><th>Petugas</th>
+          <th>Registrasi</th><th>Wajah</th><th>Skor</th>
+          <th>Rekomendasi</th><th>Keputusan</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for check in checks %}
+        <tr>
+          <td class="muted">{{ check.created_at | localtime }}</td>
+          <td><strong>{{ check.plate_normalized or '—' }}</strong></td>
+          <td>{{ check.owner_name or '—' }}</td>
+          <td>{{ check.operator }}</td>
+          <td><span class="pill {{ check.registration_status }}">{{ check.registration_status }}</span></td>
+          <td><span class="pill {{ check.face_status }}">{{ check.face_status }}</span></td>
+          <td>{{ '%.3f'|format(check.face_similarity) if check.face_similarity is not none else '—' }}</td>
+          <td><span class="pill {{ check.recommendation }}"><span class="dot"></span>{{ check.recommendation }}</span></td>
+          <td>{% if check.decision %}<span class="pill {{ check.decision }}"><span class="dot"></span>{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
+          <td class="actions"><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <p class="empty">Tidak ada pemeriksaan yang cocok dengan filter.</p>
+  {{ empty_state(
+      'Tidak ada pemeriksaan yang cocok',
+      'Tidak ada pemeriksaan pada filter ini. Ubah atau reset filter untuk melihat data lain.',
+      '/admin/checks',
+      'Reset filter',
+      'i-scan'
+  ) }}
   {% endif %}
 </section>
 {% endblock %}

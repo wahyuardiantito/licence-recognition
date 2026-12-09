@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 import 'package:platrecognition/app/app_brand.dart';
 import 'package:platrecognition/app/app_config.dart';
 import 'package:platrecognition/features/auth/auth_storage.dart';
@@ -20,6 +21,9 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  /// Peran petugas di backend. Akun lain tidak diperbolehkan masuk aplikasi.
+  static const _officerRole = 'operator';
+
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _api = GateApi();
@@ -39,6 +43,17 @@ class _LoginPageState extends State<LoginPage> {
         _usernameController.text.trim(),
         _passwordController.text,
       );
+
+      // Aplikasi ini hanya untuk petugas. Akun admin dikelola lewat web admin.
+      final profile = await _api.readCurrentUser(token);
+      final role = profile['role'] as String?;
+      if (role != _officerRole) {
+        await _storage.clear();
+        if (!mounted) return;
+        setState(() => _error = _roleError(role));
+        return;
+      }
+
       await _storage.writeToken(token);
       widget.onAuthenticated(token);
     } on ApiException catch (error) {
@@ -50,6 +65,100 @@ class _LoginPageState extends State<LoginPage> {
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  String _roleError(String? role) {
+    if (role == 'registry_admin') {
+      return 'Akun admin hanya dapat masuk melalui web admin. '
+          'Silakan masuk dengan akun petugas.';
+    }
+    return 'Akun ini tidak memiliki peran petugas dan tidak dapat '
+        'digunakan di aplikasi.';
+  }
+
+  Future<void> _showServerConfigDialog(BuildContext context) async {
+    String currentUrl = AppConfig.baseUrl;
+    final TextEditingController _urlController = TextEditingController(text: currentUrl);
+    
+    bool isValidUrl = await _testServerUrl(currentUrl);
+    
+    await showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Konfigurasi Server'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Koneksi saat ini: ${isValidUrl ? 'Berhasil' : 'Gagal'}'),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _urlController,
+                decoration: const InputDecoration(
+                  labelText: 'URL Server',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.link),
+                ),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Masukkan URL server';
+                  }
+                  if (!value.startsWith('http://') && !value.startsWith('https://')) {
+                    return 'URL harus dimulai dengan http:// atau https://';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final url = _urlController.text.trim();
+                if (url.isNotEmpty) {
+                  bool isConnected = await _testServerUrl(url);
+                  if (isConnected) {
+                    // Save the new URL to AppConfig
+                    AppConfig.baseUrl = url;
+                    // Also save to secure storage for persistence
+                    await const FlutterSecureStorage().write(
+                      key: 'server_url', 
+                      value: url
+                    );
+                    Navigator.of(context).pop();
+                    // Show success message
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('URL server disimpan')),
+                    );
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('URL server tidak dapat dihubungi')),
+                    );
+                  }
+                }
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<bool> _testServerUrl(String url) async {
+    try {
+      final uri = Uri.parse(url.replaceAll('/api/v1', '/api/v1/health'));
+      final response = await http.get(uri, timeout: const Duration(seconds: 5));
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
     }
   }
 
@@ -218,6 +327,12 @@ class _LoginPageState extends State<LoginPage> {
                                 label:
                                     const Text('Sign in for Pilot Test'),
                               ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: () => _showServerConfigDialog(context),
+                              icon: const Icon(Icons.settings),
+                              label: const Text('Konfigurasi Server'),
                             ),
                             const SizedBox(height: 24),
                             Text(

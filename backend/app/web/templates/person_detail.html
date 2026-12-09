@@ -1,89 +1,135 @@
 ﻿{% extends "base.html" %}
+{% from "_macros.html" import breadcrumb, empty_state %}
 {% block title %}Pemilik · {{ person.display_name }}{% endblock %}
+{% block topbar_title %}Detail pemilik{% endblock %}
+{% block breadcrumb %}
+{{ breadcrumb([
+  ('Pemilik', '/admin/persons'),
+  (person.display_name, None),
+]) }}
+{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
     <h1>{{ person.display_name }}</h1>
-    <p>{{ person.campus_reference }} · <span class="pill {{ person.status }}">{{ person.status }}</span></p>
+    <p>{{ person.campus_reference }} · <span class="pill {{ person.status }}"><span class="dot"></span>{{ person.status }}</span></p>
   </div>
-  <a href="/admin/persons">Kembali</a>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/admin/persons">Kembali</a>
+  </div>
 </header>
 
 <section class="panel">
-  <div class="panel-head"><h2>Kendaraan</h2></div>
+  <div class="panel-head">
+    <div>
+      <h2>Kendaraan</h2>
+      <p class="panel-sub">{{ vehicles|length }} kendaraan terdaftar atas nama pemilik ini.</p>
+    </div>
+  </div>
   {% if vehicles %}
-  <table>
-    <thead><tr><th>Plat</th><th>Jenis</th><th>Status</th></tr></thead>
-    <tbody>
-      {% for vehicle in vehicles %}
-      <tr>
-        <td><strong>{{ vehicle.plate_normalized }}</strong></td>
-        <td>{{ vehicle.vehicle_type or '—' }}{% if vehicle.vehicle_model %} · {{ vehicle.vehicle_model }}{% endif %}</td>
-        <td><span class="pill {{ vehicle.registration_status }}">{{ vehicle.registration_status }}</span></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Plat</th><th>Jenis</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for vehicle in vehicles %}
+        <tr>
+          <td><strong>{{ vehicle.plate_normalized }}</strong></td>
+          <td>{{ vehicle.vehicle_type or '—' }}{% if vehicle.vehicle_model %} · {{ vehicle.vehicle_model }}{% endif %}</td>
+          <td><span class="pill {{ vehicle.registration_status }}"><span class="dot"></span>{{ vehicle.registration_status }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <p class="empty">Pemilik ini belum memiliki kendaraan.</p>
+  {{ empty_state(
+      'Belum ada kendaraan',
+      'Daftarkan kendaraan lewat menu Kendaraan agar pemeriksaan gerbang dapat mengenali plat ini.',
+      '/admin/vehicles', 'Buka menu kendaraan', 'i-car'
+  ) }}
   {% endif %}
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Template wajah</h2></div>
-  <p class="fineprint">
-    Hanya embedding 512 dimensi yang disimpan; foto wajah tidak pernah disimpan.
-    Pendaftaran template baru dilakukan lewat API
-    <code>POST /api/v1/admin/persons/{{ person.id }}/face-templates</code>
-    karena memerlukan embedding dari perangkat pemindaian.
-  </p>
-  {% if templates %}
-  <table>
-    <thead><tr><th>Dibuat</th><th>Model</th><th>Preprocessing</th><th>Persetujuan</th><th>Status</th><th></th></tr></thead>
-    <tbody>
-      {% for template in templates %}
-      <tr>
-        <td class="muted">{{ template.created_at | localtime }}</td>
-        <td>{{ template.model_version }}</td>
-        <td>{{ template.preprocessing_version }}</td>
-        <td class="muted">{{ template.consent_at | localtime }}</td>
-        <td><span class="pill {{ 'active' if template.is_active else 'inactive' }}">{{ 'aktif' if template.is_active else 'nonaktif' }}</span></td>
-        <td>
-          {% if template.is_active %}
-          <form method="post" action="/admin/persons/{{ person.id }}/face-templates/{{ template.id }}/deactivate">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button class="link" type="submit">Nonaktifkan</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="empty">Belum ada template wajah. Pemeriksaan akan menghasilkan rekomendasi review.</p>
-  {% endif %}
+  <div class="panel-head">
+    <div>
+      <h2>Template wajah</h2>
+      <p class="panel-sub">{{ templates|length }} template, hanya embedding 512 dimensi yang disimpan.</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    <p class="panel-note">
+      Foto wajah tidak pernah disimpan. Pendaftaran template baru dilakukan lewat API
+      <code>POST /api/v1/admin/persons/{{ person.id }}/face-templates</code>
+      karena memerlukan embedding dari perangkat pemindaian.
+    </p>
+    {% if templates %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Dibuat</th><th>Model</th><th>Preprocessing</th><th>Persetujuan</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for template in templates %}
+          <tr>
+            <td class="muted">{{ template.created_at | localtime }}</td>
+            <td>{{ template.model_version }}</td>
+            <td>{{ template.preprocessing_version }}</td>
+            <td class="muted">{{ template.consent_at | localtime }}</td>
+            <td><span class="pill {{ 'active' if template.is_active else 'inactive' }}"><span class="dot"></span>{{ 'aktif' if template.is_active else 'nonaktif' }}</span></td>
+            <td class="actions">
+              {% if template.is_active %}
+              <form method="post" action="/admin/persons/{{ person.id }}/face-templates/{{ template.id }}/deactivate"
+                    onsubmit="return confirm('Nonaktifkan template wajah ini?')">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="link-action is-danger" type="submit">Nonaktifkan</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    {{ empty_state(
+        'Belum ada template wajah',
+        'Tanpa template wajah, pemeriksaan untuk pemilik ini akan menghasilkan rekomendasi review.',
+        None, None, 'i-badge'
+    ) }}
+    {% endif %}
+  </div>
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Pemeriksaan terbaru</h2></div>
+  <div class="panel-head">
+    <div>
+      <h2>Pemeriksaan terbaru</h2>
+      <p class="panel-sub">10 pemeriksaan terakhir untuk pemilik ini.</p>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="/admin/checks">Lihat semua</a>
+  </div>
   {% if recent_checks %}
-  <table>
-    <thead><tr><th>Waktu</th><th>Plat</th><th>Rekomendasi</th><th>Keputusan</th><th></th></tr></thead>
-    <tbody>
-      {% for check in recent_checks %}
-      <tr>
-        <td class="muted">{{ check.created_at | localtime }}</td>
-        <td>{{ check.plate_normalized or '—' }}</td>
-        <td><span class="pill {{ check.recommendation }}">{{ check.recommendation }}</span></td>
-        <td>{% if check.decision %}<span class="pill {{ check.decision }}">{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
-        <td><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Waktu</th><th>Plat</th><th>Rekomendasi</th><th>Keputusan</th><th></th></tr></thead>
+      <tbody>
+        {% for check in recent_checks %}
+        <tr>
+          <td class="muted">{{ check.created_at | localtime }}</td>
+          <td>{{ check.plate_normalized or '—' }}</td>
+          <td><span class="pill {{ check.recommendation }}"><span class="dot"></span>{{ check.recommendation }}</span></td>
+          <td>{% if check.decision %}<span class="pill {{ check.decision }}"><span class="dot"></span>{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
+          <td class="actions"><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <p class="empty">Belum ada pemeriksaan untuk pemilik ini.</p>
+  {{ empty_state(
+      'Belum ada pemeriksaan untuk pemilik ini',
+      'Riwayat akan muncul setelah kendaraan pemilik ini melewati gerbang.',
+      None, None, 'i-scan'
+  ) }}
   {% endif %}
 </section>
 {% endblock %}

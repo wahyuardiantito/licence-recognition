@@ -26,7 +26,7 @@ class LoginRequest(BaseModel):
 
 class OperatorCreate(BaseModel):
     username: str = Field(min_length=3, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
-    password: str = Field(min_length=12, max_length=1024)
+    password: str = Field(min_length=8, max_length=1024)
     display_name: str = Field(min_length=1, max_length=200)
 
 

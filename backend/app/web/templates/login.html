@@ -3,24 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
   <title>Masuk Admin · Identifikasi Kendaraan</title>
   <link rel="stylesheet" href="/admin/static/admin.css">
 </head>
 <body class="login-body">
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.6 20h18.8L12 3Z"/><path d="M12 9v5M12 17.2v.1"/></symbol>
+  </svg>
+
   <form class="login-card" method="post" action="/admin/login">
-    <div class="brand">
+    <div class="login-brand">
       <span class="brand-mark">IK</span>
       <div>
         <strong>Sistem Identifikasi</strong>
         <small>Administrasi backend</small>
       </div>
     </div>
+
     <h1>Masuk admin</h1>
-    {% if error %}<p class="alert error">Username atau password tidak valid, atau akun bukan admin.</p>{% endif %}
-    <label>Username<input name="username" autocomplete="username" required></label>
-    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-    <button class="primary" type="submit">Masuk</button>
-    <p class="fineprint">Halaman ini hanya untuk admin registrasi.</p>
+    <p class="sub">Kelola data pemilik, kendaraan, petugas, dan riwayat pemeriksaan.</p>
+
+    {% if error %}
+    <div class="alert alert-error" role="alert">
+      <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      <span class="alert-text">Username atau password tidak valid, atau akun bukan admin.</span>
+    </div>
+    {% endif %}
+
+    <label class="field">
+      <span>Username</span>
+      <input name="username" autocomplete="username" required autofocus>
+    </label>
+    <label class="field">
+      <span>Password</span>
+      <input name="password" type="password" autocomplete="current-password" required>
+    </label>
+
+    <button class="btn btn-primary btn-block" type="submit">Masuk</button>
+    <p class="fineprint">Halaman ini hanya untuk admin registrasi. Petugas masuk melalui aplikasi Android.</p>
   </form>
 </body>
 </html>

@@ -1,5 +1,7 @@
 {% extends "base.html" %}
+{% from "_macros.html" import alert, empty_state %}
 {% block title %}Kendaraan{% endblock %}
+{% block topbar_title %}Kendaraan{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
@@ -8,58 +10,95 @@
   </div>
 </header>
 
-{% if request.query_params.get('created') %}<p class="alert ok">Kendaraan ditambahkan.</p>{% endif %}
-{% if request.query_params.get('error') == 'plate' %}<p class="alert error">Nomor plat tidak valid.</p>{% endif %}
-{% if request.query_params.get('error') == 'owner' %}<p class="alert error">Pemilik tidak ditemukan.</p>{% endif %}
-{% if request.query_params.get('error') == 'duplicate' %}<p class="alert error">Plat sudah terdaftar.</p>{% endif %}
+{% if request.query_params.get('created') %}{{ alert('success', 'Kendaraan ditambahkan.') }}{% endif %}
+{% if request.query_params.get('error') == 'plate' %}{{ alert('error', 'Nomor plat tidak valid.') }}{% endif %}
+{% if request.query_params.get('error') == 'owner' %}{{ alert('error', 'Pemilik tidak ditemukan.') }}{% endif %}
+{% if request.query_params.get('error') == 'duplicate' %}{{ alert('error', 'Plat sudah terdaftar.') }}{% endif %}
 
 <section class="panel">
-  <div class="panel-head"><h2>Tambah kendaraan</h2></div>
-  {% if persons %}
-  <form class="inline-form" method="post" action="/admin/vehicles">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Nomor plat<input name="plate_number" required maxlength="30" placeholder="B 1234 XYZ"></label>
-    <label>Pemilik
-      <select name="owner_id" required>
-        {% for person in persons %}
-        <option value="{{ person.id }}">{{ person.display_name }} · {{ person.campus_reference }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Jenis<input name="vehicle_type" maxlength="100" placeholder="Motor"></label>
-    <label>Model<input name="vehicle_model" maxlength="100" placeholder="Vario"></label>
-    <button class="primary" type="submit">Simpan</button>
-  </form>
-  {% else %}
-  <p class="empty">Tambahkan pemilik aktif terlebih dahulu.</p>
-  {% endif %}
+  <div class="panel-head">
+    <div>
+      <h2>Tambah kendaraan</h2>
+      <p class="panel-sub">Satu kendaraan hanya boleh dimiliki satu pemilik.</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    {% if persons %}
+    <form class="form-grid" method="post" action="/admin/vehicles">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">
+        <span>Nomor plat</span>
+        <input name="plate_number" required maxlength="30" placeholder="B 1234 XYZ">
+      </label>
+      <label class="field">
+        <span>Pemilik</span>
+        <select name="owner_id" required>
+          {% for person in persons %}
+          <option value="{{ person.id }}">{{ person.display_name }} · {{ person.campus_reference }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Jenis</span>
+        <input name="vehicle_type" maxlength="100" placeholder="Motor">
+      </label>
+      <label class="field">
+        <span>Model</span>
+        <input name="vehicle_model" maxlength="100" placeholder="Vario">
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Simpan</button>
+      </div>
+    </form>
+    {% else %}
+    {{ empty_state(
+        'Belum ada pemilik aktif',
+        'Tambahkan pemilik aktif terlebih dahulu sebelum mendaftarkan kendaraan.',
+        '/admin/persons', 'Tambah pemilik', 'i-users'
+    ) }}
+    {% endif %}
+  </div>
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Daftar kendaraan</h2></div>
+  <div class="panel-head">
+    <div>
+      <h2>Daftar kendaraan</h2>
+      <p class="panel-sub">{{ vehicles|length }} kendaraan terdaftar.</p>
+    </div>
+  </div>
   {% if vehicles %}
-  <table>
-    <thead><tr><th>Plat</th><th>Pemilik</th><th>Jenis</th><th>Status</th><th></th></tr></thead>
-    <tbody>
-      {% for vehicle in vehicles %}
-      <tr>
-        <td><strong>{{ vehicle.plate_normalized }}</strong></td>
-        <td>{{ vehicle.owner_name }}</td>
-        <td>{{ vehicle.vehicle_type or '—' }}{% if vehicle.vehicle_model %} · {{ vehicle.vehicle_model }}{% endif %}</td>
-        <td><span class="pill {{ vehicle.registration_status }}">{{ vehicle.registration_status }}</span></td>
-        <td>
-          <form method="post" action="/admin/vehicles/{{ vehicle.id }}/status">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="status" value="{{ vehicle.registration_status }}">
-            <button class="link" type="submit">{{ 'Nonaktifkan' if vehicle.registration_status == 'active' else 'Aktifkan' }}</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Plat</th><th>Pemilik</th><th>Jenis</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for vehicle in vehicles %}
+        <tr>
+          <td><strong>{{ vehicle.plate_normalized }}</strong></td>
+          <td>{{ vehicle.owner_name }}</td>
+          <td>{{ vehicle.vehicle_type or '—' }}{% if vehicle.vehicle_model %} · {{ vehicle.vehicle_model }}{% endif %}</td>
+          <td><span class="pill {{ vehicle.registration_status }}"><span class="dot"></span>{{ vehicle.registration_status }}</span></td>
+          <td class="actions">
+            <form method="post" action="/admin/vehicles/{{ vehicle.id }}/status"
+                  onsubmit="return confirm('{{ 'Nonaktifkan' if vehicle.registration_status == 'active' else 'Aktifkan' }} kendaraan ini?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="status" value="{{ vehicle.registration_status }}">
+              <button class="link-action {{ 'is-danger' if vehicle.registration_status == 'active' else '' }}" type="submit">
+                {{ 'Nonaktifkan' if vehicle.registration_status == 'active' else 'Aktifkan' }}
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <p class="empty">Belum ada kendaraan.</p>
+  {{ empty_state(
+      'Belum ada kendaraan',
+      'Kendaraan yang terdaftar akan dikenali saat pemeriksaan di gerbang.',
+      None, None, 'i-car'
+  ) }}
   {% endif %}
 </section>
 {% endblock %}

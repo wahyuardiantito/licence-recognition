@@ -62,9 +62,16 @@ terpisah dari API dan hanya menerima akun dengan role `registry_admin`.
   (dapat dinonaktifkan), dan pemeriksaan terbaru.
 - **Kendaraan** dan **Petugas** untuk menambah data serta mengubah status.
 
+Tampilan web admin responsif: pada layar kecil sidebar berubah menjadi menu
+geser, tabel bisa digulir horizontal, dan form menumpuk vertikal. Setiap aksi
+nonaktif/aktifkan meminta konfirmasi, notifikasi sukses/gagal dapat ditutup, dan
+halaman kosong menampilkan petunjuk tindakan berikutnya.
+
 Semua form menggunakan token CSRF. Foto wajah tidak pernah ditampilkan atau
 disimpan; web admin hanya menampilkan status dan skor. Pendaftaran template baru
 tetap lewat API karena memerlukan embedding dari perangkat pemindaian.
+
+Password akun petugas minimal **8 karakter**, sama seperti bootstrap admin.
 
 Smoke test manual terhadap server yang berjalan:
 

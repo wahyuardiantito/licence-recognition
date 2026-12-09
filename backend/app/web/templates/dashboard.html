@@ -1,50 +1,94 @@
 ﻿{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
 {% block title %}Ringkasan{% endblock %}
+{% block topbar_title %}Ringkasan{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
     <h1>Ringkasan</h1>
     <p>Status data registrasi dan pemeriksaan terbaru.</p>
   </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/admin/checks">Riwayat pemeriksaan</a>
+  </div>
 </header>
 
-<section class="cards">
-  <div class="card"><span>Pemilik</span><strong>{{ stats.persons }}</strong></div>
-  <div class="card"><span>Kendaraan</span><strong>{{ stats.vehicles }}</strong></div>
-  <div class="card"><span>Template wajah aktif</span><strong>{{ stats.templates }}</strong></div>
-  <div class="card"><span>Pemeriksaan</span><strong>{{ stats.checks }}</strong></div>
+<section class="stat-grid">
+  <a class="stat-card" href="/admin/persons">
+    <div class="stat-top">
+      <span class="stat-label">Pemilik</span>
+      <span class="stat-icon"><svg class="icon"><use href="#i-users"></use></svg></span>
+    </div>
+    <span class="stat-value">{{ stats.persons }}</span>
+    <span class="stat-foot">Terdaftar di sistem</span>
+  </a>
+  <a class="stat-card" href="/admin/vehicles">
+    <div class="stat-top">
+      <span class="stat-label">Kendaraan</span>
+      <span class="stat-icon is-info"><svg class="icon"><use href="#i-car"></use></svg></span>
+    </div>
+    <span class="stat-value">{{ stats.vehicles }}</span>
+    <span class="stat-foot">Satu pemilik per kendaraan</span>
+  </a>
+  <a class="stat-card" href="/admin/persons">
+    <div class="stat-top">
+      <span class="stat-label">Template wajah aktif</span>
+      <span class="stat-icon is-warning"><svg class="icon"><use href="#i-badge"></use></svg></span>
+    </div>
+    <span class="stat-value">{{ stats.templates }}</span>
+    <span class="stat-foot">Embedding 512 dimensi</span>
+  </a>
+  <a class="stat-card" href="/admin/checks">
+    <div class="stat-top">
+      <span class="stat-label">Pemeriksaan</span>
+      <span class="stat-icon is-danger"><svg class="icon"><use href="#i-scan"></use></svg></span>
+    </div>
+    <span class="stat-value">{{ stats.checks }}</span>
+    <span class="stat-foot">Tercatat dari gerbang</span>
+  </a>
 </section>
 
 <section class="panel">
   <div class="panel-head">
-    <h2>Pemeriksaan terbaru</h2>
-    <a class="table-link" href="/admin/checks">Lihat semua</a>
+    <div>
+      <h2>Pemeriksaan terbaru</h2>
+      <p class="panel-sub">25 pemeriksaan terakhir dari semua gerbang.</p>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="/admin/checks">Lihat semua</a>
   </div>
   {% if checks %}
-  <table>
-    <thead>
-      <tr>
-        <th>Waktu</th><th>Plat</th><th>Pemilik</th><th>Petugas</th>
-        <th>Rekomendasi</th><th>Skor wajah</th><th>Keputusan</th><th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for check in checks %}
-      <tr>
-        <td class="muted">{{ check.created_at | localtime }}</td>
-        <td><strong>{{ check.plate_normalized or '—' }}</strong></td>
-        <td>{{ check.owner_name or '—' }}</td>
-        <td>{{ check.operator }}</td>
-        <td><span class="pill {{ check.recommendation }}">{{ check.recommendation }}</span></td>
-        <td>{{ '%.3f'|format(check.face_similarity) if check.face_similarity is not none else '—' }}</td>
-        <td>{% if check.decision %}<span class="pill {{ check.decision }}">{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
-        <td><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Waktu</th><th>Plat</th><th>Pemilik</th><th>Petugas</th>
+          <th>Rekomendasi</th><th>Skor wajah</th><th>Keputusan</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for check in checks %}
+        <tr>
+          <td class="muted">{{ check.created_at | localtime }}</td>
+          <td><strong>{{ check.plate_normalized or '—' }}</strong></td>
+          <td>{{ check.owner_name or '—' }}</td>
+          <td>{{ check.operator }}</td>
+          <td><span class="pill {{ check.recommendation }}"><span class="dot"></span>{{ check.recommendation }}</span></td>
+          <td>{{ '%.3f'|format(check.face_similarity) if check.face_similarity is not none else '—' }}</td>
+          <td>{% if check.decision %}<span class="pill {{ check.decision }}"><span class="dot"></span>{{ check.decision }}</span>{% else %}<span class="muted">belum</span>{% endif %}</td>
+          <td class="actions"><a class="table-link" href="/admin/checks/{{ check.id }}">Detail</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <p class="empty">Belum ada pemeriksaan.</p>
+  {{ empty_state(
+      'Belum ada pemeriksaan',
+      'Data pemeriksaan dari aplikasi petugas akan muncul di sini setelah gerbang digunakan.',
+      '/admin/checks',
+      'Buka halaman pemeriksaan',
+      'i-scan'
+  ) }}
   {% endif %}
 </section>
 {% endblock %}

@@ -1,5 +1,7 @@
 ﻿{% extends "base.html" %}
+{% from "_macros.html" import alert, empty_state %}
 {% block title %}Pemilik{% endblock %}
+{% block topbar_title %}Pemilik{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
@@ -8,44 +10,73 @@
   </div>
 </header>
 
-{% if request.query_params.get('created') %}<p class="alert ok">Pemilik ditambahkan.</p>{% endif %}
-{% if request.query_params.get('error') == 'duplicate' %}<p class="alert error">Referensi kampus sudah dipakai.</p>{% endif %}
+{% if request.query_params.get('created') %}{{ alert('success', 'Pemilik ditambahkan.') }}{% endif %}
+{% if request.query_params.get('error') == 'duplicate' %}{{ alert('error', 'Referensi kampus sudah dipakai.') }}{% endif %}
 
 <section class="panel">
-  <div class="panel-head"><h2>Tambah pemilik</h2></div>
-  <form class="inline-form" method="post" action="/admin/persons">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Referensi kampus<input name="campus_reference" required maxlength="100" placeholder="NIM / NIP"></label>
-    <label>Nama<input name="display_name" required maxlength="200"></label>
-    <button class="primary" type="submit">Simpan</button>
-  </form>
+  <div class="panel-head">
+    <div>
+      <h2>Tambah pemilik</h2>
+      <p class="panel-sub">Referensi kampus dipakai sebagai identitas unik pemilik.</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    <form class="form-grid" method="post" action="/admin/persons">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">
+        <span>Referensi kampus</span>
+        <input name="campus_reference" required maxlength="100" placeholder="NIM / NIP">
+      </label>
+      <label class="field">
+        <span>Nama</span>
+        <input name="display_name" required maxlength="200" placeholder="Nama lengkap">
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Simpan</button>
+      </div>
+    </form>
+  </div>
 </section>
 
 <section class="panel">
-  <div class="panel-head"><h2>Daftar pemilik</h2></div>
+  <div class="panel-head">
+    <div>
+      <h2>Daftar pemilik</h2>
+      <p class="panel-sub">{{ persons|length }} pemilik terdaftar.</p>
+    </div>
+  </div>
   {% if persons %}
-  <table>
-    <thead><tr><th>Referensi</th><th>Nama</th><th>Kendaraan</th><th>Status</th><th></th></tr></thead>
-    <tbody>
-      {% for person in persons %}
-      <tr>
-        <td>{{ person.campus_reference }}</td>
-        <td><a href="/admin/persons/{{ person.id }}"><strong>{{ person.display_name }}</strong></a></td>
-        <td>{{ person.vehicle_count }}</td>
-        <td><span class="pill {{ person.status }}">{{ person.status }}</span></td>
-        <td>
-          <form method="post" action="/admin/persons/{{ person.id }}/status">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="status" value="{{ person.status }}">
-            <button class="link" type="submit">{{ 'Nonaktifkan' if person.status == 'active' else 'Aktifkan' }}</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Referensi</th><th>Nama</th><th>Kendaraan</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for person in persons %}
+        <tr>
+          <td>{{ person.campus_reference }}</td>
+          <td><a href="/admin/persons/{{ person.id }}"><strong>{{ person.display_name }}</strong></a></td>
+          <td>{{ person.vehicle_count }}</td>
+          <td><span class="pill {{ person.status }}"><span class="dot"></span>{{ person.status }}</span></td>
+          <td class="actions">
+            <form method="post" action="/admin/persons/{{ person.id }}/status"
+                  onsubmit="return confirm('{{ 'Nonaktifkan' if person.status == 'active' else 'Aktifkan' }} pemilik ini?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="status" value="{{ person.status }}">
+              <button class="link-action {{ 'is-danger' if person.status == 'active' else '' }}" type="submit">
+                {{ 'Nonaktifkan' if person.status == 'active' else 'Aktifkan' }}
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <p class="empty">Belum ada pemilik.</p>
+  {{ empty_state(
+      'Belum ada pemilik',
+      'Tambahkan pemilik terlebih dahulu sebelum mendaftarkan kendaraan dan template wajah.',
+      None, None, 'i-users'
+  ) }}
   {% endif %}
 </section>
 {% endblock %}

@@ -137,6 +137,11 @@ admin di `http://localhost:8000/admin` untuk memantau dan mengelola data. Audit
 log belum tersedia. Petunjuk instalasi dan menjalankan backend di Windows/Android
 terdapat di [`backend/README.md`](backend/README.md).
 
+Login di aplikasi Android hanya menerima akun petugas (role `operator`).
+Akun dengan role `registry_admin` ditolak pada layar login dan sesi lama
+admin dibersihkan saat aplikasi dibuka; pengelolaan admin dilakukan lewat web
+admin di `/admin`.
+
 Mode normal memerlukan backend yang dapat dijangkau. Konfigurasi default API
 adalah `http://10.0.2.2:8000/api/v1`, yaitu alamat host dari Android Emulator.
 Untuk menjalankan dari perangkat fisik, ganti dengan IP LAN komputer:

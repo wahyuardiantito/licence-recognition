@@ -343,7 +343,7 @@ def create_operator_form(
     if isinstance(session, RedirectResponse):
         return session
     _check_csrf(session, csrf)
-    if len(password) < 12:
+    if len(password) < 8:
         return _redirect("/admin/operators?error=password")
     try:
         with connect() as connection:
@@ -539,6 +539,6 @@ def check_detail(request: Request, check_id: str):
         request,
         "check_detail.html",
         session,
-        active="dashboard",
+        active="checks",
         check=dict(row),
     )

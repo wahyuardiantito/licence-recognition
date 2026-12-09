@@ -8,7 +8,6 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:platrecognition/app/app_brand.dart';
 import 'package:platrecognition/app/app_splash_page.dart';
-import 'package:platrecognition/features/admin/admin_page.dart';
 import 'package:platrecognition/features/auth/auth_storage.dart';
 import 'package:platrecognition/features/auth/login_page.dart';
 import 'package:platrecognition/features/face/face_detection_service.dart';
@@ -88,7 +87,6 @@ class _LprAppState extends State<LprApp> {
   final AuthStorage _storage = AuthStorage();
   final GateApi _gateApi = GateApi();
   String? _token;
-  String? _role;
   bool _isCheckingSession = true;
   bool _isPilotMode = false;
   PilotAccount? _pilotAccount;
@@ -106,7 +104,6 @@ class _LprAppState extends State<LprApp> {
     if (token == null) {
       setState(() {
         _token = null;
-        _role = null;
         _isCheckingSession = false;
       });
       return;
@@ -114,10 +111,20 @@ class _LprAppState extends State<LprApp> {
 
     try {
       final profile = await _gateApi.readCurrentUser(token);
+      final role = profile['role'] as String?;
+      // Sesi admin lama tidak boleh membuka aplikasi: admin hanya di web.
+      if (role != 'operator') {
+        await _storage.clear();
+        if (!mounted) return;
+        setState(() {
+          _token = null;
+          _isCheckingSession = false;
+        });
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _token = token;
-        _role = profile['role'] as String?;
         _isCheckingSession = false;
       });
     } catch (_) {
@@ -125,7 +132,6 @@ class _LprAppState extends State<LprApp> {
       if (!mounted) return;
       setState(() {
         _token = null;
-        _role = null;
         _isCheckingSession = false;
       });
     }
@@ -134,17 +140,24 @@ class _LprAppState extends State<LprApp> {
   Future<void> _authenticate(String token) async {
     try {
       final profile = await _gateApi.readCurrentUser(token);
+      final role = profile['role'] as String?;
+      if (role != 'operator') {
+        await _storage.clear();
+        if (!mounted) return;
+        setState(() {
+          _token = null;
+        });
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _token = token;
-        _role = profile['role'] as String?;
       });
     } catch (_) {
       await _storage.clear();
       if (!mounted) return;
       setState(() {
         _token = null;
-        _role = null;
       });
     }
   }
@@ -154,7 +167,6 @@ class _LprAppState extends State<LprApp> {
     if (!mounted) return;
     setState(() {
       _token = null;
-      _role = null;
       _isPilotMode = false;
       _pilotAccount = null;
     });
@@ -216,8 +228,6 @@ class _LprAppState extends State<LprApp> {
                         setState(() => _isPilotMode = true);
                       },
                     )
-                  : _role == 'registry_admin'
-                  ? AdminPage(token: _token!, onLogout: _logout)
                   : LprHomePage(token: _token!, onLogout: _logout),
     );
   }
