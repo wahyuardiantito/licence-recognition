@@ -4,6 +4,13 @@ on:
   push:
     branches: [ main, pilot/offline-sqlite ]
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'URL backend (kosongkan untuk pakai repository variable / default)'
+        required: false
+      gate_id:
+        description: 'ID gerbang (kosongkan untuk GATE-DEMO-01)'
+        required: false
 
 jobs:
   build:
@@ -25,6 +32,31 @@ jobs:
           flutter-version: '3.24.5'
           channel: 'stable'
           cache: true
+
+      - name: Tentukan konfigurasi backend
+        env:
+          INPUT_API_BASE_URL: ${{ inputs.api_base_url }}
+          INPUT_GATE_ID: ${{ inputs.gate_id }}
+          VAR_API_BASE_URL: ${{ vars.API_BASE_URL }}
+          VAR_GATE_ID: ${{ vars.GATE_ID }}
+        run: |
+          API_BASE_URL="${INPUT_API_BASE_URL:-${VAR_API_BASE_URL:-http://192.168.1.85:8000/api/v1}}"
+          GATE_ID="${INPUT_GATE_ID:-${VAR_GATE_ID:-GATE-DEMO-01}}"
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::API_BASE_URL kosong. Isi input workflow atau repository variable API_BASE_URL."
+            exit 1
+          fi
+          case "$API_BASE_URL" in
+            http://*|https://*) ;;
+            *)
+              echo "::error::API_BASE_URL harus dimulai dengan http:// atau https:// (diterima: $API_BASE_URL)"
+              exit 1
+              ;;
+          esac
+          echo "API_BASE_URL=$API_BASE_URL" >> "$GITHUB_ENV"
+          echo "GATE_ID=$GATE_ID" >> "$GITHUB_ENV"
+          echo "Backend yang dipakai APK: $API_BASE_URL"
+          echo "Gate ID: $GATE_ID"
 
       - name: Generate Kerangka Android Otomatis
         run: |
@@ -68,7 +100,15 @@ jobs:
         run: flutter pub get
 
       - name: Build Release APK
-        run: flutter build apk --release --split-per-abi
+        run: |
+          flutter build apk --release --split-per-abi \
+            --dart-define=API_BASE_URL="$API_BASE_URL" \
+            --dart-define=GATE_ID="$GATE_ID"
+
+      - name: Tampilkan konfigurasi yang tertanam
+        run: |
+          echo "APK dibangun dengan API_BASE_URL=$API_BASE_URL dan GATE_ID=$GATE_ID"
+          ls -lh build/app/outputs/flutter-apk/
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

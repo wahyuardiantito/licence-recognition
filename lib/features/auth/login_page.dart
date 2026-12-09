@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:platrecognition/app/app_brand.dart';
+import 'package:platrecognition/app/app_config.dart';
 import 'package:platrecognition/features/auth/auth_storage.dart';
 import 'package:platrecognition/features/gate/gate_api.dart';
 
@@ -43,7 +44,10 @@ class _LoginPageState extends State<LoginPage> {
     } on ApiException catch (error) {
       setState(() => _error = error.message);
     } catch (_) {
-      setState(() => _error = 'Tidak dapat terhubung ke server');
+      setState(
+        () => _error =
+            'Tidak dapat terhubung ke ${AppConfig.baseUrl}. Periksa alamat server dan jaringan.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -216,6 +220,14 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                             ),
                             const SizedBox(height: 24),
+                            Text(
+                              'Server: ${AppConfig.baseUrl}',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            const SizedBox(height: 6),
                             Text(
                               'Universitas Negeri Medan',
                               textAlign: TextAlign.center,

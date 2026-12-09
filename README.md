@@ -139,11 +139,10 @@ terdapat di [`backend/README.md`](backend/README.md).
 
 Mode normal memerlukan backend yang dapat dijangkau. Konfigurasi default API
 adalah `http://10.0.2.2:8000/api/v1`, yaitu alamat host dari Android Emulator.
-Untuk mengubah URL API atau ID gerbang, berikan Dart defines saat menjalankan
-atau membangun aplikasi:
+Untuk menjalankan dari perangkat fisik, ganti dengan IP LAN komputer:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=https://server.example/api/v1 --dart-define=GATE_ID=GATE-DEMO-01
+flutter run --dart-define=API_BASE_URL=http://192.168.1.85:8000/api/v1 --dart-define=GATE_ID=GATE-DEMO-01
 ```
 
 Gunakan HTTPS untuk server produksi. Argumen tersebut hanya berlaku jika
@@ -154,9 +153,11 @@ lokal, siapkan terlebih dahulu platform Android Flutter.
 API normal yang digunakan aplikasi mencakup login (`POST /auth/token`),
 verifikasi sesi (`GET /auth/me`), pemeriksaan gerbang (`POST /gate/checks`),
 pencocokan wajah (`POST /gate/checks/{check_id}/face-match`), dan pencatatan
-keputusan (`POST /gate/checks/{check_id}/decision`). Workflow
-GitHub saat ini membangun dengan konfigurasi default; jika backend berada di
-alamat lain, teruskan Dart defines tersebut pada langkah build workflow.
+keputusan (`POST /gate/checks/{check_id}/decision`).
+
+Nilai `API_BASE_URL` dan `GATE_ID` tertanam saat build. APK dari GitHub Actions
+memakai input workflow atau repository variable, sehingga tidak perlu mengubah
+kode untuk mengganti alamat backend.
 
 ## Build APK di GitHub Actions
 
@@ -165,13 +166,39 @@ ke branch `main` atau `pilot/offline-sqlite`, atau dapat dijalankan manual:
 
 1. Buka tab **Actions** di repository GitHub.
 2. Pilih **Build Android APK (Sistem Identifikasi Kendaraan)**.
-3. Klik **Run workflow** dan pilih branch yang ingin dibangun.
-4. Setelah selesai, unduh artifact `sistem-identifikasi-kendaraan-apk`.
+3. Klik **Run workflow**.
+4. **api_base_url** boleh diisi bila ingin menimpa sementara, misalnya
+   `http://192.168.1.85:8000/api/v1`. Kosongkan untuk memakai repository
+   variable atau default workflow.
+5. Setelah selesai, unduh artifact `sistem-identifikasi-kendaraan-apk`.
+
+Input **api_base_url** dan **gate_id** sengaja dibiarkan kosong agar tidak
+menimpa repository variable. Bila dikosongkan, workflow memakai repository
+variable, lalu default di workflow (`http://192.168.1.85:8000/api/v1` dan
+`GATE-DEMO-01`), sehingga build otomatis dari push juga langsung menunjuk ke
+backend LAN tersebut. Untuk menghindari mengisi input setiap kali, set
+repository variable di **Settings → Secrets and variables → Actions → Variables**:
+
+- `API_BASE_URL` — contoh `http://192.168.1.85:8000/api/v1`
+- `GATE_ID` — contoh `GATE-DEMO-01`
+
+Urutan prioritas: input `workflow_dispatch` → repository variable → default di
+workflow. Nilai divalidasi harus diawali `http://` atau `https://`, dan build
+gagal dengan pesan jelas bila kosong atau salah format.
 
 Workflow menggunakan Flutter 3.24.5, JDK 17, Android compile SDK 35, dan
 membangun APK ARM64. Kerangka platform Android dibuat saat workflow berjalan;
 folder `android/` tidak disimpan di repository. APK workflow menggunakan debug
 signing sehingga cocok untuk uji coba, bukan untuk distribusi produksi.
+
+Catatan penting untuk HP fisik:
+
+- Alamat backend harus IP LAN komputer yang menjalankan server, **bukan**
+  `10.0.2.2` (khusus emulator) dan bukan `localhost`.
+- HP dan komputer harus di Wi-Fi yang sama, dan port 8000 harus diizinkan
+  Windows Firewall untuk profil Private.
+- IP DHCP dapat berubah. Bila berubah, jalankan ulang workflow dengan
+  `api_base_url` baru, atau gunakan IP statis/reservasi DHCP di router.
 
 ## Struktur repository
 
