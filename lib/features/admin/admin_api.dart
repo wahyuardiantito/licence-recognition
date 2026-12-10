@@ -65,6 +65,58 @@ class AdminApi {
     return PersonRecord.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
   }
 
+  Future<PersonDetail> getPerson(String token, String personId) async {
+    final response = await _client.get(
+      _uri('/admin/persons/$personId'),
+      headers: _headers(token),
+    );
+    _throwIfNeeded(response);
+    return PersonDetail.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<PersonDetail> createRegistration(
+    String token, {
+    required String campusReference,
+    required String displayName,
+    String? plateNumber,
+    String? vehicleType,
+    String? vehicleModel,
+  }) async {
+    final response = await _client.post(
+      _uri('/admin/registrations'),
+      headers: _headers(token),
+      body: jsonEncode({
+        'campus_reference': campusReference,
+        'display_name': displayName,
+        'plate_number': plateNumber,
+        'vehicle_type': vehicleType,
+        'vehicle_model': vehicleModel,
+      }),
+    );
+    _throwIfNeeded(response);
+    return PersonDetail.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<PersonDetail> updateRegistration(
+    String token,
+    String personId,
+    Map<String, dynamic> changes,
+  ) async {
+    final response = await _client.patch(
+      _uri('/admin/registrations/$personId'),
+      headers: _headers(token),
+      body: jsonEncode(changes),
+    );
+    _throwIfNeeded(response);
+    return PersonDetail.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
   Future<List<VehicleRecord>> getVehicles(String token) async {
     final response = await _client.get(
       _uri('/admin/vehicles'),

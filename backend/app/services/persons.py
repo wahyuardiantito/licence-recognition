@@ -35,7 +35,8 @@ def list_persons(connection: sqlite3.Connection) -> list[dict]:
 def list_with_vehicle_count(connection: sqlite3.Connection) -> list[dict]:
     rows = connection.execute(
         """SELECT p.id, p.campus_reference, p.display_name, p.status,
-                  COUNT(v.id) AS vehicle_count
+                  COUNT(v.id) AS vehicle_count,
+                  MIN(v.plate_normalized) AS plate_normalized
            FROM persons p LEFT JOIN vehicles v ON v.owner_id = p.id
            GROUP BY p.id ORDER BY p.display_name COLLATE NOCASE"""
     ).fetchall()

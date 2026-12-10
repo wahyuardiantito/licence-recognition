@@ -250,6 +250,159 @@ class AdminWebTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row["is_active"], 0)
 
+    def test_registration_form_creates_owner_and_vehicle(self) -> None:
+        self.login()
+        csrf = self.csrf_from()
+
+        with_vehicle = self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-100",
+                "display_name": "Pemilik Registrasi",
+                "plate_number": "b8888reg",
+                "vehicle_type": "Motor",
+                "vehicle_model": "Beat",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(with_vehicle.headers["location"], "/admin/persons?created=1")
+        person = self.person_id("NIM-100")
+        detail = self.client.get(f"/admin/persons/{person}")
+        self.assertIn("B 8888 REG", detail.text)
+
+        without_vehicle = self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-101",
+                "display_name": "Pemilik Tanpa Plat",
+                "plate_number": "",
+                "vehicle_type": "",
+                "vehicle_model": "",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(without_vehicle.headers["location"], "/admin/persons?created=1")
+        empty_detail = self.client.get(f"/admin/persons/{self.person_id('NIM-101')}")
+        self.assertIn("Belum ada kendaraan", empty_detail.text)
+
+    def test_registration_form_rolls_back_on_duplicate_plate(self) -> None:
+        self.login()
+        csrf = self.csrf_from()
+        self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-102",
+                "display_name": "Pemilik Awal",
+                "plate_number": "B 1212 DUP",
+            },
+            follow_redirects=False,
+        )
+        duplicate = self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-103",
+                "display_name": "Pemilik Duplikat",
+                "plate_number": "b1212dup",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(
+            duplicate.headers["location"], "/admin/persons?error=plate-duplicate"
+        )
+        listed = self.client.get("/admin/persons")
+        self.assertNotIn("NIM-103", listed.text)
+
+        invalid = self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-104",
+                "display_name": "Pemilik Plat Salah",
+                "plate_number": "kendaraan",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(invalid.headers["location"], "/admin/persons?error=plate")
+        self.assertNotIn("NIM-104", self.client.get("/admin/persons").text)
+
+    def test_person_edit_form_updates_name_and_plate(self) -> None:
+        self.login()
+        csrf = self.csrf_from()
+        self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-105",
+                "display_name": "Nama Awal",
+                "plate_number": "B 3434 EDI",
+            },
+            follow_redirects=False,
+        )
+        person = self.person_id("NIM-105")
+        with connect() as connection:
+            vehicle_id = connection.execute(
+                "SELECT id FROM vehicles WHERE owner_id = ?", (person,)
+            ).fetchone()["id"]
+
+        detail_csrf = self.csrf_from(f"/admin/persons/{person}")
+        updated_person = self.client.post(
+            f"/admin/persons/{person}/edit",
+            data={
+                "csrf": detail_csrf,
+                "campus_reference": "NIM-105",
+                "display_name": "Nama Baru",
+                "status": "active",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(
+            updated_person.headers["location"], f"/admin/persons/{person}?updated=1"
+        )
+
+        updated_vehicle = self.client.post(
+            f"/admin/persons/{person}/edit",
+            data={
+                "csrf": detail_csrf,
+                "vehicle_id": vehicle_id,
+                "plate_number": "B 3535 EDI",
+                "vehicle_type": "Mobil",
+                "vehicle_model": "Avanza",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(
+            updated_vehicle.headers["location"], f"/admin/persons/{person}?updated=1"
+        )
+        detail = self.client.get(f"/admin/persons/{person}")
+        self.assertIn("Nama Baru", detail.text)
+        self.assertIn("B 3535 EDI", detail.text)
+        self.assertIn("Avanza", detail.text)
+
+    def test_person_detail_can_add_vehicle(self) -> None:
+        self.login()
+        csrf = self.csrf_from()
+        self.client.post(
+            "/admin/registrations",
+            data={
+                "csrf": csrf,
+                "campus_reference": "NIM-106",
+                "display_name": "Pemilik Tambah",
+            },
+            follow_redirects=False,
+        )
+        person = self.person_id("NIM-106")
+        added = self.client.post(
+            f"/admin/persons/{person}/vehicles",
+            data={"csrf": csrf, "plate_number": "B 9090 ADD", "vehicle_type": "Motor"},
+            follow_redirects=False,
+        )
+        self.assertEqual(added.headers["location"], f"/admin/persons/{person}?updated=1")
+        self.assertIn("B 9090 ADD", self.client.get(f"/admin/persons/{person}").text)
+
     def test_checks_page_filters(self) -> None:
         self.login()
         person = self.person_id("NIM-99", create="Pemilik Filter")

@@ -27,6 +27,7 @@ class VehicleRecord {
     required this.plateNumber,
     required this.vehicleType,
     required this.registrationStatus,
+    this.vehicleModel,
     this.ownerId,
     this.ownerName,
   });
@@ -36,6 +37,7 @@ class VehicleRecord {
       id: json['id'] as String,
       plateNumber: json['plate_normalized'] as String,
       vehicleType: json['vehicle_type'] as String?,
+      vehicleModel: json['vehicle_model'] as String?,
       registrationStatus: json['registration_status'] as String,
       ownerId: json['owner_id'] as String?,
       ownerName: json['owner_name'] as String?,
@@ -45,9 +47,28 @@ class VehicleRecord {
   final String id;
   final String plateNumber;
   final String? vehicleType;
+  final String? vehicleModel;
   final String registrationStatus;
   final String? ownerId;
   final String? ownerName;
+}
+
+/// One owner together with every vehicle they own, as returned by the
+/// registration endpoints (`{"person": {...}, "vehicles": [...]}`).
+class PersonDetail {
+  const PersonDetail({required this.person, required this.vehicles});
+
+  factory PersonDetail.fromJson(Map<String, dynamic> json) {
+    return PersonDetail(
+      person: PersonRecord.fromJson(json['person'] as Map<String, dynamic>),
+      vehicles: (json['vehicles'] as List<dynamic>? ?? const [])
+          .map((item) => VehicleRecord.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  final PersonRecord person;
+  final List<VehicleRecord> vehicles;
 }
 
 class OperatorRecord {

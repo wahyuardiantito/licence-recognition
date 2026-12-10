@@ -1,5 +1,5 @@
 ﻿{% extends "base.html" %}
-{% from "_macros.html" import breadcrumb, empty_state %}
+{% from "_macros.html" import alert, breadcrumb, empty_state %}
 {% block title %}Pemilik · {{ person.display_name }}{% endblock %}
 {% block topbar_title %}Detail pemilik{% endblock %}
 {% block breadcrumb %}
@@ -19,35 +19,107 @@
   </div>
 </header>
 
+{% if request.query_params.get('updated') %}{{ alert('success', 'Perubahan disimpan.') }}{% endif %}
+{% if request.query_params.get('error') == 'duplicate' %}{{ alert('error', 'Referensi kampus sudah dipakai.') }}{% endif %}
+{% if request.query_params.get('error') == 'plate-duplicate' %}{{ alert('error', 'Nomor plat sudah terdaftar.') }}{% endif %}
+{% if request.query_params.get('error') == 'plate' %}{{ alert('error', 'Nomor plat tidak valid.') }}{% endif %}
+{% if request.query_params.get('error') == 'owner' %}{{ alert('error', 'Pemilik atau kendaraan tidak ditemukan.') }}{% endif %}
+{% if request.query_params.get('error') == 'empty' %}{{ alert('error', 'Tidak ada perubahan yang dikirim.') }}{% endif %}
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
+      <h2>Data pemilik</h2>
+      <p class="panel-sub">Ubah identitas dan status pemilik.</p>
+    </div>
+  </div>
+  <div class="panel-body">
+    <form class="form-grid" method="post" action="/admin/persons/{{ person.id }}/edit">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">
+        <span>Referensi kampus</span>
+        <input name="campus_reference" required maxlength="100" value="{{ person.campus_reference }}">
+      </label>
+      <label class="field">
+        <span>Nama</span>
+        <input name="display_name" required maxlength="200" value="{{ person.display_name }}">
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <select name="status">
+          <option value="active" {{ 'selected' if person.status == 'active' }}>active</option>
+          <option value="inactive" {{ 'selected' if person.status == 'inactive' }}>inactive</option>
+        </select>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Simpan pemilik</button>
+      </div>
+    </form>
+  </div>
+</section>
+
 <section class="panel">
   <div class="panel-head">
     <div>
       <h2>Kendaraan</h2>
-      <p class="panel-sub">{{ vehicles|length }} kendaraan terdaftar atas nama pemilik ini.</p>
+      <p class="panel-sub">{{ vehicles|length }} kendaraan terdaftar atas nama pemilik ini. Ubah satu kendaraan per form.</p>
     </div>
   </div>
   {% if vehicles %}
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>Plat</th><th>Jenis</th><th>Status</th></tr></thead>
-      <tbody>
-        {% for vehicle in vehicles %}
-        <tr>
-          <td><strong>{{ vehicle.plate_normalized }}</strong></td>
-          <td>{{ vehicle.vehicle_type or '—' }}{% if vehicle.vehicle_model %} · {{ vehicle.vehicle_model }}{% endif %}</td>
-          <td><span class="pill {{ vehicle.registration_status }}"><span class="dot"></span>{{ vehicle.registration_status }}</span></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="panel-body">
+    {% for vehicle in vehicles %}
+    <form class="form-grid" method="post" action="/admin/persons/{{ person.id }}/edit">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="vehicle_id" value="{{ vehicle.id }}">
+      <label class="field">
+        <span>Nomor plat</span>
+        <input name="plate_number" required maxlength="30" value="{{ vehicle.plate_normalized }}">
+      </label>
+      <label class="field">
+        <span>Jenis</span>
+        <input name="vehicle_type" maxlength="100" value="{{ vehicle.vehicle_type or '' }}">
+      </label>
+      <label class="field">
+        <span>Model</span>
+        <input name="vehicle_model" maxlength="100" value="{{ vehicle.vehicle_model or '' }}">
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <input value="{{ vehicle.registration_status }}" readonly>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-secondary btn-sm" type="submit">Simpan kendaraan</button>
+      </div>
+    </form>
+    {% endfor %}
   </div>
   {% else %}
   {{ empty_state(
       'Belum ada kendaraan',
-      'Daftarkan kendaraan lewat menu Kendaraan agar pemeriksaan gerbang dapat mengenali plat ini.',
-      '/admin/vehicles', 'Buka menu kendaraan', 'i-car'
+      'Tambahkan kendaraan lewat form di bawah agar pemeriksaan gerbang dapat mengenali plat ini.',
+      None, None, 'i-car'
   ) }}
   {% endif %}
+  <div class="panel-body">
+    <form class="form-grid" method="post" action="/admin/persons/{{ person.id }}/vehicles">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">
+        <span>Nomor plat baru</span>
+        <input name="plate_number" required maxlength="30" placeholder="B 1234 XYZ">
+      </label>
+      <label class="field">
+        <span>Jenis (opsional)</span>
+        <input name="vehicle_type" maxlength="100" placeholder="Motor">
+      </label>
+      <label class="field">
+        <span>Model (opsional)</span>
+        <input name="vehicle_model" maxlength="100" placeholder="Vario">
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Tambah kendaraan</button>
+      </div>
+    </form>
+  </div>
 </section>
 
 <section class="panel">

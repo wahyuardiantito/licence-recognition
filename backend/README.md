@@ -57,9 +57,10 @@ terpisah dari API dan hanya menerima akun dengan role `registry_admin`.
 - **Pemeriksaan** (`/admin/checks`) mendukung filter plat, rekomendasi, dan
   status keputusan. Detail tiap pemeriksaan menampilkan skor wajah, ambang,
   model/preprocessing, rekomendasi, dan keputusan petugas.
-- **Pemilik** (`/admin/persons`) untuk menambah pemilik, mengubah status, dan
-  membuka detail pemilik. Halaman detail memuat kendaraan, template wajah
-  (dapat dinonaktifkan), dan pemeriksaan terbaru.
+- **Pemilik** (`/admin/persons`) untuk menambah pemilik sekaligus kendaraannya
+  dalam satu form, mengubah status, dan membuka detail pemilik. Halaman detail
+  memuat form ubah data pemilik, form per kendaraan, form tambah kendaraan,
+  template wajah (dapat dinonaktifkan), dan pemeriksaan terbaru.
 - **Kendaraan** dan **Petugas** untuk menambah data serta mengubah status.
 - **Log Aktivitas** (`/admin/audit`) menampilkan aksi admin dari aplikasi maupun
   web: pembuatan/perubahan pemilik dan kendaraan, petugas, template wajah, dan
@@ -119,6 +120,17 @@ Semua endpoint berikut hanya untuk admin.
   (`campus_reference`, `display_name`).
 - `PATCH /api/v1/admin/persons/{id}` — ubah pemilik
   (`campus_reference`, `display_name`, `status`).
+- `GET /api/v1/admin/persons/{id}` — detail pemilik beserta semua kendaraannya
+  (`person`, `vehicles`).
+- `POST /api/v1/admin/registrations` (201) — buat pemilik sekaligus (opsional)
+  kendaraannya dalam **satu transaksi atomik** (`campus_reference`,
+  `display_name`, `plate_number` opsional, `vehicle_type` opsional,
+  `vehicle_model` opsional). Plat duplikat/invalid membatalkan pembuatan pemilik.
+- `PATCH /api/v1/admin/registrations/{person_id}` — ubah pemilik dan/atau satu
+  kendaraan dalam satu transaksi: `campus_reference`, `display_name`, `status`
+  untuk pemilik; `vehicle_id` (kendaraan yang diubah), `plate_number`,
+  `vehicle_type`, `vehicle_model` untuk kendaraan. Tanpa `vehicle_id` tetapi
+  dengan `plate_number` berarti menambah kendaraan baru bagi pemilik tersebut.
 - `GET /api/v1/admin/vehicles` — daftar kendaraan beserta pemiliknya.
 - `POST /api/v1/admin/vehicles` — daftar kendaraan
   (`plate_number`, `owner_id`, `vehicle_type`, `vehicle_model`).
@@ -129,6 +141,11 @@ Nomor plat dinormalisasi menjadi bentuk seperti `B 1234 XYZ`. Plat yang tidak
 valid dan plat duplikat ditolak. Setiap kendaraan wajib memiliki tepat satu
 pemilik yang sudah terdaftar (`owner_id`), sementara satu pemilik dapat memiliki
 banyak kendaraan.
+
+Tabel `persons` dan `vehicles` tetap terpisah. Endpoint `registrations` hanya
+menggabungkan penulisannya dalam satu transaksi: bila salah satu gagal, pemilik
+dan kendaraan batal disimpan. Endpoint `persons`/`vehicles` lama tetap tersedia
+dengan perilaku yang sama.
 
 ## Endpoint template wajah saat ini
 

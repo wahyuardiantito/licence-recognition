@@ -89,23 +89,49 @@ class _AdminHomePageState extends State<AdminHomePage> {
   Future<void> _createPerson() async {
     final reference = TextEditingController();
     final name = TextEditingController();
+    final plate = TextEditingController();
+    final type = TextEditingController();
+    final model = TextEditingController();
     final created = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Tambah Pemilik'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: reference,
-              decoration: const InputDecoration(labelText: 'Referensi kampus'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Nama lengkap'),
-            ),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: reference,
+                decoration: const InputDecoration(labelText: 'Referensi kampus'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Nama lengkap'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: plate,
+                decoration: const InputDecoration(
+                  labelText: 'Nomor plat (opsional)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: type,
+                decoration: const InputDecoration(
+                  labelText: 'Jenis kendaraan (opsional)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: model,
+                decoration: const InputDecoration(
+                  labelText: 'Model kendaraan (opsional)',
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -120,10 +146,19 @@ class _AdminHomePageState extends State<AdminHomePage> {
       ),
     );
     if (created != true) return;
-    await _run(() => _api.createPerson(
+    String? optional(TextEditingController controller) {
+      final value = controller.text.trim();
+      return value.isEmpty ? null : value;
+    }
+
+    // One atomic call: the owner and (optional) vehicle save together.
+    await _run(() => _api.createRegistration(
           widget.token,
-          reference.text.trim(),
-          name.text.trim(),
+          campusReference: reference.text.trim(),
+          displayName: name.text.trim(),
+          plateNumber: optional(plate),
+          vehicleType: optional(type),
+          vehicleModel: optional(model),
         ));
   }
 
@@ -280,6 +315,198 @@ class _AdminHomePageState extends State<AdminHomePage> {
     if (mounted) _showMessage('Template wajah tersimpan');
   }
 
+  Future<void> _openPersonDetail(PersonRecord person) async {
+    PersonDetail detail;
+    try {
+      detail = await _api.getPerson(widget.token, person.id);
+    } on ApiException catch (error) {
+      if (mounted) _showMessage(error.message);
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(detail.person.displayName),
+              subtitle: Text(
+                '${detail.person.campusReference} · ${detail.person.status}',
+              ),
+              trailing: FilledButton.tonal(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _editRegistration(detail);
+                },
+                child: const Text('Ubah'),
+              ),
+            ),
+            const Divider(height: 1),
+            if (detail.vehicles.isEmpty)
+              const ListTile(title: Text('Belum ada kendaraan')),
+            for (final vehicle in detail.vehicles)
+              ListTile(
+                leading: const Icon(Icons.directions_car),
+                title: Text(vehicle.plateNumber),
+                subtitle: Text(
+                  '${vehicle.vehicleType ?? 'tanpa jenis'} · '
+                  '${vehicle.registrationStatus}',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editRegistration(PersonDetail detail) async {
+    final reference = TextEditingController(text: detail.person.campusReference);
+    final name = TextEditingController(text: detail.person.displayName);
+    String status = detail.person.status;
+    String? vehicleId;
+    final plate = TextEditingController();
+    final type = TextEditingController();
+    final model = TextEditingController();
+
+    void loadVehicle(VehicleRecord? vehicle) {
+      vehicleId = vehicle?.id;
+      plate.text = vehicle?.plateNumber ?? '';
+      type.text = vehicle?.vehicleType ?? '';
+      model.text = vehicle?.vehicleModel ?? '';
+    }
+
+    // Start on the first vehicle so "Ubah" edits an existing row by default.
+    if (detail.vehicles.isNotEmpty) loadVehicle(detail.vehicles.first);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Ubah Pemilik'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: reference,
+                  decoration: const InputDecoration(
+                    labelText: 'Referensi kampus',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Nama lengkap'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: status,
+                  decoration: const InputDecoration(labelText: 'Status'),
+                  items: const [
+                    DropdownMenuItem(value: 'active', child: Text('Aktif')),
+                    DropdownMenuItem(value: 'inactive', child: Text('Nonaktif')),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => status = value ?? status),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: vehicleId ?? '',
+                  decoration: const InputDecoration(
+                    labelText: 'Kendaraan',
+                    helperText: 'Pilih "Kendaraan baru" untuk menambah',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Kendaraan baru (isi plat di bawah)'),
+                    ),
+                    for (final vehicle in detail.vehicles)
+                      DropdownMenuItem(
+                        value: vehicle.id,
+                        child: Text(vehicle.plateNumber),
+                      ),
+                  ],
+                  onChanged: (value) => setDialogState(() {
+                    VehicleRecord? selected;
+                    for (final vehicle in detail.vehicles) {
+                      if (vehicle.id == value) selected = vehicle;
+                    }
+                    loadVehicle(selected);
+                    vehicleId = selected?.id;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: plate,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor plat',
+                    hintText: 'Kosongkan bila tidak menambah kendaraan',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: type,
+                  decoration: const InputDecoration(
+                    labelText: 'Jenis kendaraan (opsional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: model,
+                  decoration: const InputDecoration(
+                    labelText: 'Model kendaraan (opsional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+
+    String? optional(String value) {
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    final changes = <String, dynamic>{
+      'campus_reference': reference.text.trim(),
+      'display_name': name.text.trim(),
+      'status': status,
+    };
+    final plateNumber = optional(plate.text);
+    if (vehicleId != null) {
+      changes['vehicle_id'] = vehicleId;
+      // Send vehicle fields even when blank so the owner can clear them.
+      changes['vehicle_type'] = optional(type.text);
+      changes['vehicle_model'] = optional(model.text);
+      if (plateNumber != null) changes['plate_number'] = plateNumber;
+    } else if (plateNumber != null) {
+      changes['plate_number'] = plateNumber;
+      changes['vehicle_type'] = optional(type.text);
+      changes['vehicle_model'] = optional(model.text);
+    }
+
+    await _run(
+      () => _api.updateRegistration(widget.token, detail.person.id, changes),
+    );
+  }
+
   Future<void> _showTemplates(PersonRecord person) async {
     List<FaceTemplateRecord> templates;
     try {
@@ -390,6 +617,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
                     _SummaryTab(stats: _stats, checks: _checks),
                     _PersonsTab(
                       persons: _persons,
+                      onDetail: _openPersonDetail,
                       onEnroll: _enrollFace,
                       onTemplates: _showTemplates,
                       onDeactivate: (person) => _run(
@@ -513,12 +741,14 @@ class _StatCard extends StatelessWidget {
 class _PersonsTab extends StatelessWidget {
   const _PersonsTab({
     required this.persons,
+    required this.onDetail,
     required this.onEnroll,
     required this.onTemplates,
     required this.onDeactivate,
   });
 
   final List<PersonRecord> persons;
+  final Future<void> Function(PersonRecord) onDetail;
   final Future<void> Function(PersonRecord) onEnroll;
   final Future<void> Function(PersonRecord) onTemplates;
   final Future<void> Function(PersonRecord) onDeactivate;
@@ -533,14 +763,16 @@ class _PersonsTab extends StatelessWidget {
         return ListTile(
           title: Text(person.displayName),
           subtitle: Text('${person.campusReference} · ${person.status}'),
-          onTap: () => onTemplates(person),
+          onTap: () => onDetail(person),
           trailing: PopupMenuButton<String>(
             onSelected: (value) {
+              if (value == 'detail') onDetail(person);
               if (value == 'enroll') onEnroll(person);
               if (value == 'templates') onTemplates(person);
               if (value == 'deactivate') onDeactivate(person);
             },
             itemBuilder: (context) => const [
+              PopupMenuItem(value: 'detail', child: Text('Detail & ubah')),
               PopupMenuItem(value: 'enroll', child: Text('Daftarkan wajah')),
               PopupMenuItem(value: 'templates', child: Text('Lihat template')),
               PopupMenuItem(value: 'deactivate', child: Text('Nonaktifkan')),

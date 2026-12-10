@@ -123,6 +123,106 @@ class RegistrationApiTests(unittest.TestCase):
         self.assertEqual(duplicate.status_code, 409)
         self.assertEqual(invalid.status_code, 422)
 
+    def test_create_registration_with_vehicle_is_atomic(self) -> None:
+        response = self.client.post(
+            "/api/v1/admin/registrations",
+            json={
+                "campus_reference": "NIM-REG-1",
+                "display_name": "Pemilik Satu Transaksi",
+                "plate_number": "b1234xyz",
+                "vehicle_type": "Motor",
+                "vehicle_model": "Vario",
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        body = response.json()
+        self.assertTrue(body["person"]["id"])
+        self.assertEqual(len(body["vehicles"]), 1)
+        self.assertEqual(body["vehicles"][0]["plate_normalized"], "B 1234 XYZ")
+        self.assertEqual(body["vehicles"][0]["vehicle_model"], "Vario")
+
+    def test_create_registration_without_vehicle(self) -> None:
+        response = self.client.post(
+            "/api/v1/admin/registrations",
+            json={"campus_reference": "NIM-REG-2", "display_name": "Tanpa Kendaraan"},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["vehicles"], [])
+
+    def test_create_registration_rolls_back_on_duplicate_plate(self) -> None:
+        person = self.create_person("NIM-REG-3")
+        self.create_vehicle(person["id"])
+        response = self.client.post(
+            "/api/v1/admin/registrations",
+            json={
+                "campus_reference": "NIM-REG-4",
+                "display_name": "Pemilik Batal",
+                "plate_number": "B 1234 XYZ",
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+        listed = self.client.get("/api/v1/admin/persons", headers=self.headers).json()
+        self.assertNotIn("NIM-REG-4", [item["campus_reference"] for item in listed])
+
+    def test_create_registration_rolls_back_on_invalid_plate(self) -> None:
+        response = self.client.post(
+            "/api/v1/admin/registrations",
+            json={
+                "campus_reference": "NIM-REG-5",
+                "display_name": "Pemilik Plat Salah",
+                "plate_number": "kendaraan",
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        listed = self.client.get("/api/v1/admin/persons", headers=self.headers).json()
+        self.assertNotIn("NIM-REG-5", [item["campus_reference"] for item in listed])
+
+    def test_update_registration_adds_and_edits_vehicle(self) -> None:
+        created = self.client.post(
+            "/api/v1/admin/registrations",
+            json={"campus_reference": "NIM-REG-6", "display_name": "Pemilik Ubah"},
+            headers=self.headers,
+        ).json()
+        person_id = created["person"]["id"]
+
+        added = self.client.patch(
+            f"/api/v1/admin/registrations/{person_id}",
+            json={"plate_number": "B 5555 REG", "vehicle_type": "Motor"},
+            headers=self.headers,
+        )
+        self.assertEqual(added.status_code, 200, added.text)
+        self.assertEqual(len(added.json()["vehicles"]), 1)
+        vehicle_id = added.json()["vehicles"][0]["id"]
+
+        edited = self.client.patch(
+            f"/api/v1/admin/registrations/{person_id}",
+            json={"vehicle_id": vehicle_id, "vehicle_model": "NMAX"},
+            headers=self.headers,
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()["vehicles"][0]["vehicle_model"], "NMAX")
+        self.assertEqual(edited.json()["vehicles"][0]["plate_normalized"], "B 5555 REG")
+
+    def test_person_detail_endpoint(self) -> None:
+        person = self.create_person("NIM-REG-7")
+        self.create_vehicle(person["id"])
+        response = self.client.get(
+            f"/api/v1/admin/persons/{person['id']}", headers=self.headers
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["person"]["campus_reference"], "NIM-REG-7")
+        self.assertEqual(body["vehicles"][0]["plate_normalized"], "B 1234 XYZ")
+
+        missing = self.client.get(
+            f"/api/v1/admin/persons/{uuid4()}", headers=self.headers
+        )
+        self.assertEqual(missing.status_code, 404)
+
     def test_operator_cannot_access_registration_admin(self) -> None:
         with connect(self.database_path) as connection:
             connection.execute(
