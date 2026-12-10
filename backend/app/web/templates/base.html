@@ -124,6 +124,40 @@
           }, 0);
         });
       });
+
+      // Salin alamat akses (mis. URL untuk HP) ke clipboard.
+      document.querySelectorAll('[data-copy]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var row = button.closest('.url-row');
+          var code = row && row.querySelector('[data-url]');
+          if (!code) return;
+          var text = code.dataset.url;
+          var original = button.textContent;
+          function done(ok) {
+            button.textContent = ok ? 'Tersalin' : 'Gagal';
+            button.classList.toggle('is-done', ok);
+            setTimeout(function () {
+              button.textContent = original;
+              button.classList.remove('is-done');
+            }, 1600);
+          }
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+            return;
+          }
+          var temp = document.createElement('textarea');
+          temp.value = text;
+          temp.setAttribute('readonly', '');
+          temp.style.position = 'fixed';
+          temp.style.opacity = '0';
+          document.body.appendChild(temp);
+          temp.select();
+          var ok = false;
+          try { ok = document.execCommand('copy'); } catch (error) { ok = false; }
+          document.body.removeChild(temp);
+          done(ok);
+        });
+      });
     })();
   </script>
 </body>

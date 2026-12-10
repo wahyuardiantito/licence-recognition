@@ -51,6 +51,38 @@
 <section class="panel">
   <div class="panel-head">
     <div>
+      <h2>Akses dari HP</h2>
+      <p class="panel-sub">Buka alamat ini dari HP yang tersambung ke Wi-Fi yang sama.</p>
+    </div>
+    <span class="access-port">Port<strong>{{ access.port }}</strong></span>
+  </div>
+  <div class="panel-body">
+    {% if not access.admits_lan %}
+    <p class="panel-note">Server hanya menerima koneksi lokal (host <code>{{ access.host }}</code>). Set <code>BACKEND_HOST=0.0.0.0</code> di <code>backend/.env</code> lalu jalankan ulang server agar HP bisa terhubung.</p>
+    {% endif %}
+    <ul class="url-list">
+      <li class="url-row">
+        <span class="url-tag">Komputer</span>
+        <code data-url="{{ access.local_url }}">{{ access.local_url }}</code>
+        <button class="copy-btn" type="button" data-copy>Salin</button>
+      </li>
+      {% for url in access.lan_urls %}
+      <li class="url-row">
+        <span class="url-tag">HP</span>
+        <code data-url="{{ url }}">{{ url }}</code>
+        <button class="copy-btn" type="button" data-copy>Salin</button>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if access.admits_lan and not access.lan_urls %}
+    <p class="panel-note">Belum terdeteksi alamat Wi-Fi. Pastikan komputer tersambung ke jaringan lalu muat ulang halaman ini.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <div>
       <h2>Pemeriksaan terbaru</h2>
       <p class="panel-sub">25 pemeriksaan terakhir dari semua gerbang.</p>
     </div>

@@ -791,6 +791,67 @@ select:focus {
   text-align: center;
 }
 
+/* ---------- Akses jaringan ---------- */
+.access-port {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.access-port strong {
+  font-size: 22px;
+  letter-spacing: -.01em;
+}
+
+.url-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.url-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.url-row code {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.url-tag {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  color: var(--muted);
+  min-width: 62px;
+}
+
+.copy-btn {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.copy-btn:hover { background: #f1f5f9; }
+
+.copy-btn.is-done { border-color: var(--brand-600); color: var(--brand-600); }
+
 /* ---------- Responsif ---------- */
 @media (max-width: 960px) {
   .topbar { display: flex; }

@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core.database import connect
 from app.services import checks
+from app.web.network import access_info
 from app.web.pages.common import guard, render
 
 
@@ -26,4 +27,5 @@ def dashboard(request: Request):
             active="dashboard",
             stats=checks.summary(connection),
             checks=checks.recent_checks(connection, limit=25),
+            access=access_info(),
         )
